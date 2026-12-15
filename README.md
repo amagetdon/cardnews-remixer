@@ -171,8 +171,8 @@
 
 | 용도 | 모델 (기본값) | 호출 위치 |
 |---|---|---|
-| 사진 속 글씨 읽기(vision) + 각색 | `gpt-5-mini` — Responses API, 구조화 출력(JSON 스키마) | `lib/remix.ts` |
-| AI 새 사진 ① 원본 사진 분석 | `gpt-5-mini` — 비전, 구조화 출력 | `lib/image-gen.ts` |
+| 사진 속 글씨 읽기(vision) + 각색 | `gpt-6.1-terra` — Responses API, 구조화 출력(JSON 스키마) | `lib/remix.ts` |
+| AI 새 사진 ① 원본 사진 분석 | `gpt-6.1-terra` — 비전, 구조화 출력 | `lib/image-gen.ts` |
 | AI 새 사진 ② 같은 요리를 새로 생성 | `gpt-image-2.5-sunburst` — Images API generations (분석 실패 시 edits) | `lib/image-gen.ts` |
 
 > ⚠️ OpenAI 공지 기준 **`gpt-5-mini`는 2026-12-11 지원 종료 예정**입니다. 그 전에 `OPENAI_TEXT_MODEL`만 바꾸면
@@ -284,7 +284,7 @@ Playwright는 저장소 의존성에 넣지 않았습니다. 테스트 전에 `n
 | 환경변수 | 필수 | 설명 |
 |---|---|---|
 | `OPENAI_API_KEY` | ✅ | OpenAI API 키 |
-| `OPENAI_TEXT_MODEL` | | 기본 `gpt-5-mini` |
+| `OPENAI_TEXT_MODEL` | | 기본 `gpt-6.1-terra` (gpt-5-mini는 2026-12-11 종료) |
 | `OPENAI_IMAGE_MODEL` | | 기본 `gpt-image-2.5-sunburst` (이미지 입력=편집 지원 모델이어야 함) |
 | `OPENAI_IMAGE_QUALITY` | | `low`(기본) / `medium` / `high`. 질감이 뭉개져 보이면 `medium` (비용 증가) |
 | `OPENAI_IMAGE_MODE` | | `describe`(기본, 분석 후 새로 생성 — 구도가 실제로 달라짐) / `edit`(원본 사진 편집 — 질감은 가장 비슷하지만 원본 구도가 거의 그대로) |
