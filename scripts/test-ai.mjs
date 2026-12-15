@@ -184,7 +184,7 @@ try {
       assert.ok(!/쿠팡 파트너스 활동의 일환/.test(r.json.caption), "고지 문구는 서버가 붙이지 않는다");
       const { path, body } = last();
       assert.equal(path, "/v1/responses");
-      assert.equal(body.model, "gpt-5-mini");
+      assert.equal(body.model, "gpt-6.1-terra");
       assert.equal(body.text.format.type, "json_schema");
       assert.equal(body.text.format.strict, true);
       assert.equal(body.reasoning.effort, "low");

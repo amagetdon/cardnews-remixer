@@ -4,10 +4,10 @@ import { UserFacingError } from "./errors";
 
 /**
  * 모델 ID는 환경변수로 바꿀 수 있다.
- *   글: gpt-5-mini — OpenAI 공지상 2026-12-11 지원 종료 예정이라 그 전에 교체 필요 (권장 후속: gpt-5.6-terra)
+ *   글: gpt-6.1-terra — gpt-5-mini가 2026-12-11 지원 종료돼 OpenAI 공식 후속 모델로 교체
  *   사진: gpt-image-2.5-sunburst — 이미지 입력(편집) 지원, 지원 종료 예정 없음 (gpt-image-1은 이미 종료)
  */
-export const TEXT_MODEL = process.env.OPENAI_TEXT_MODEL || "gpt-5-mini";
+export const TEXT_MODEL = process.env.OPENAI_TEXT_MODEL || "gpt-6.1-terra";
 export const IMAGE_MODEL = process.env.OPENAI_IMAGE_MODEL || "gpt-image-2.5-sunburst";
 
 export const isMockMode = () => process.env.MOCK_LLM === "1";
