@@ -130,7 +130,7 @@ export default function AutoDmApp() {
               {!st.automations.length && (
                 <div className="card adm-empty">
                   <p><b>아직 만든 자동 DM이 없어요.</b></p>
-                  <p className="muted">예) 릴스에 &quot;강의&quot;라고 댓글 단 사람에게 → 무료 강의 신청 링크를 DM으로</p>
+                  <p className="muted">예) 사진에 &quot;나도&quot; 남겨주시면 DM으로 제품 정보 보내드려요!</p>
                 </div>
               )}
 
