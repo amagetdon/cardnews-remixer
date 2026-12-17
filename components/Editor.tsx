@@ -396,10 +396,10 @@ export default function Editor({ recipe, commerce, slides, captionBody, dmConten
                   const h = histOf(i);
                   if (!h || genIndex === i) return null;
                   return (
-                    <div className="row" style={{ alignItems: "center", gap: 8 }}>
-                      <button className="btn btn-secondary" onClick={() => stepImage(i, -1)} disabled={!!busy || h.at === 0}>← 이전 사진</button>
-                      <span className="muted small" aria-live="polite">{h.at + 1} / {h.list.length}</span>
-                      <button className="btn btn-secondary" onClick={() => stepImage(i, 1)} disabled={!!busy || h.at === h.list.length - 1}>다음 사진 →</button>
+                    <div style={{ flex: "1 1 100%", display: "flex", alignItems: "center", gap: 8 }}>
+                      <button className="btn btn-secondary" style={{ flex: 1, minWidth: 0 }} onClick={() => stepImage(i, -1)} disabled={!!busy || h.at === 0}>← 이전</button>
+                      <span className="muted small" style={{ whiteSpace: "nowrap" }} aria-live="polite">{h.at + 1} / {h.list.length}</span>
+                      <button className="btn btn-secondary" style={{ flex: 1, minWidth: 0 }} onClick={() => stepImage(i, 1)} disabled={!!busy || h.at === h.list.length - 1}>다음 →</button>
                     </div>
                   );
                 })()}
