@@ -62,7 +62,7 @@ export default function AutomationEditor({ accounts, initial, onDone }: Props) {
           <section className="card stack">
             <div>
               <label className="field-label" htmlFor="adm-name">이름 (나만 봐요)</label>
-              <input id="adm-name" type="text" value={name} maxLength={60} placeholder="예: 무료강의 링크 보내기" onChange={(e) => setName(e.target.value)} />
+              <input id="adm-name" type="text" value={name} maxLength={60} placeholder="예: 제품 정보 보내기" onChange={(e) => setName(e.target.value)} />
             </div>
             {accounts.length > 1 && (
               <div>
@@ -93,7 +93,7 @@ export default function AutomationEditor({ accounts, initial, onDone }: Props) {
               <span className="eyebrow">2</span>
               <h2 style={{ marginBottom: 8 }}>어떤 댓글에 보낼까요?</h2>
               <label className="field-label" htmlFor="adm-kw">키워드 (여러 개는 쉼표로 — 비워 두면 모든 댓글에 보내요)</label>
-              <input id="adm-kw" type="text" value={keywords} placeholder="예: 강의, 신청, 링크" onChange={(e) => setKeywords(e.target.value)} />
+              <input id="adm-kw" type="text" value={keywords} placeholder="예: 나도, 정보, 링크" onChange={(e) => setKeywords(e.target.value)} />
               <p className="small muted" style={{ margin: "6px 0 0" }}>댓글에 키워드가 들어 있기만 하면 돼요. 띄어쓰기·영문 대소문자는 상관없어요.</p>
             </div>
             <div>
@@ -107,12 +107,12 @@ export default function AutomationEditor({ accounts, initial, onDone }: Props) {
               <span className="eyebrow">3</span>
               <h2 style={{ marginBottom: 8 }}>보낼 DM</h2>
               <label className="field-label" htmlFor="adm-dm">DM 내용 ({c.dmText.length}/{LIMITS.dmText})</label>
-              <textarea id="adm-dm" value={c.dmText} rows={5} maxLength={LIMITS.dmText} placeholder={"예: 댓글 남겨 주셔서 감사해요!\n아래 버튼을 눌러 무료 강의를 신청해 보세요 👇"} onChange={(e) => set({ dmText: e.target.value })} />
+              <textarea id="adm-dm" value={c.dmText} rows={5} maxLength={LIMITS.dmText} placeholder={"예: 댓글 남겨 주셔서 감사해요!\n아래 버튼을 눌러 제품 정보를 확인해 보세요 👇"} onChange={(e) => set({ dmText: e.target.value })} />
             </div>
             <div className="duo-tight adm-btn-fields">
               <div>
                 <label className="field-label" htmlFor="adm-bt">링크 버튼 이름 (선택)</label>
-                <input id="adm-bt" type="text" value={c.buttonTitle} maxLength={LIMITS.buttonTitle} placeholder="예: 무료 강의 신청" onChange={(e) => set({ buttonTitle: e.target.value })} />
+                <input id="adm-bt" type="text" value={c.buttonTitle} maxLength={LIMITS.buttonTitle} placeholder="예: 제품 정보 보기" onChange={(e) => set({ buttonTitle: e.target.value })} />
               </div>
               <div>
                 <label className="field-label" htmlFor="adm-bu">링크 주소</label>
