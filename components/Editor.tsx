@@ -58,8 +58,8 @@ export default function Editor({ recipe, commerce, slides, captionBody, dmConten
   const [results, setResults] = useState<string[] | null>(null);
   const [copied, setCopied] = useState(false);
   const [genIndex, setGenIndex] = useState<number | null>(null);
-  // AI 새 사진으로 바꾸기 전 사진 (되돌리기용)
-  const [prevImages, setPrevImages] = useState<Record<number, string | null>>({});
+  // 장마다 AI로 만든 사진 기록 (처음 사진 + 만든 사진들) — 이전/다음으로 오가며 볼 수 있게
+  const [imgHist, setImgHist] = useState<Record<number, { list: string[]; at: number }>>({});
   const nodes = useRef<(HTMLDivElement | null)[]>([]);
   const resultBlobs = useRef<Blob[]>([]);
 
@@ -155,7 +155,7 @@ export default function Editor({ recipe, commerce, slides, captionBody, dmConten
     );
 
   const forgetPrev = (i: number) =>
-    setPrevImages((p) => {
+    setImgHist((p) => {
       const next = { ...p };
       delete next[i];
       return next;
@@ -181,7 +181,11 @@ export default function Editor({ recipe, commerce, slides, captionBody, dmConten
       // 원본 사진에서 다시 만든다 (같은 음식·색감, 구도만 변경, 글자 제거). 원본이 없으면 지금 사진, 그것도 없으면 글로
       const from = s.sourceImage ?? current;
       const image = await makeAiPhoto(from, text, "", SLIDE_W, slideHeight(s.ratio));
-      setPrevImages((p) => ({ ...p, [i]: current }));
+      setImgHist((p) => {
+        const h = p[i];
+        const list = h ? [...h.list, image] : current ? [current, image] : [image];
+        return { ...p, [i]: { list, at: list.length - 1 } };
+      });
       updateSlide(i, { image });
     } catch (e) {
       setError(`${i + 1}번 장: ${(e as Error).message}`);
@@ -191,11 +195,19 @@ export default function Editor({ recipe, commerce, slides, captionBody, dmConten
     }
   };
 
-  /** 직전 사진으로 되돌리기 (원본 사진으로는 되돌리지 않는다 — 글씨가 박혀 겹치고 저작권 문제도 있음) */
-  const canUndo = (i: number) => i in prevImages;
-  const undoImage = (i: number) => {
-    updateSlide(i, { image: prevImages[i] ?? null });
-    forgetPrev(i);
+  /** 만든 사진들 사이를 오가기 — 기록은 지우지 않아서 이전으로 갔다가 다시 새 사진으로 돌아올 수 있다
+   *  (원본 사진은 기록에 넣지 않는다 — 글씨가 박혀 겹치고 저작권 문제도 있음) */
+  const histOf = (i: number) => {
+    const h = imgHist[i];
+    return h && h.list.length > 1 ? h : null;
+  };
+  const stepImage = (i: number, d: number) => {
+    const h = imgHist[i];
+    if (!h) return;
+    const at = Math.min(h.list.length - 1, Math.max(0, h.at + d));
+    if (at === h.at) return;
+    updateSlide(i, { image: h.list[at] });
+    setImgHist((p) => ({ ...p, [i]: { ...h, at } }));
   };
 
   const copyText = async (text: string, mark: (v: boolean) => void, what: string) => {
@@ -380,9 +392,17 @@ export default function Editor({ recipe, commerce, slides, captionBody, dmConten
                     {genIndex === i ? "새 사진 만드는 중…" : s.image ? "✨ AI 새 사진 다시 만들기" : "✨ AI 새 사진 만들기"}
                   </button>
                 )}
-                {canUndo(i) && genIndex !== i && (
-                  <button className="btn btn-secondary" onClick={() => undoImage(i)} disabled={!!busy}>↩ 이전 사진으로</button>
-                )}
+                {(() => {
+                  const h = histOf(i);
+                  if (!h || genIndex === i) return null;
+                  return (
+                    <div className="row" style={{ alignItems: "center", gap: 8 }}>
+                      <button className="btn btn-secondary" onClick={() => stepImage(i, -1)} disabled={!!busy || h.at === 0}>← 이전 사진</button>
+                      <span className="muted small" aria-live="polite">{h.at + 1} / {h.list.length}</span>
+                      <button className="btn btn-secondary" onClick={() => stepImage(i, 1)} disabled={!!busy || h.at === h.list.length - 1}>다음 사진 →</button>
+                    </div>
+                  );
+                })()}
               </div>
               {!s.image && s.sourceImage && genIndex !== i && (
                 <p className="muted small" style={{ margin: 0 }}>
