@@ -17,10 +17,14 @@ export async function GET() {
     users.push(...data.users);
     if (data.users.length < 1000) break;
   }
-  const [{ data: members }, { data: keys }] = await Promise.all([
-    db.from("members").select("user_id, status, joined_at"),
+  const [mres, { data: keys }] = await Promise.all([
+    db.from("members").select("user_id, status, joined_at, plan, expires_at"),
     db.from("user_secrets").select("user_id"),
   ]);
+  // access.sql 을 아직 안 돌렸으면 예전 칸만
+  const members = (mres.error ? (await db.from("members").select("user_id, status, joined_at")).data : mres.data) as
+    | { user_id: string; status: string; joined_at: string; plan?: string | null; expires_at?: string | null }[]
+    | null;
   const m = new Map((members ?? []).map((x) => [x.user_id, x]));
   const k = new Set((keys ?? []).map((x) => x.user_id));
   const list = users
@@ -32,7 +36,13 @@ export async function GET() {
         provider: u.app_metadata?.provider ?? "email",
         createdAt: u.created_at,
         lastSignIn: u.last_sign_in_at ?? null,
-        status: admin ? "admin" : (m.get(u.id)?.status ?? "none"),
+        status: admin
+          ? "admin"
+          : m.get(u.id)?.status === "active" && m.get(u.id)?.expires_at && new Date(m.get(u.id)!.expires_at!).getTime() < Date.now()
+            ? "expired"
+            : (m.get(u.id)?.status ?? "none"),
+        plan: admin ? null : (m.get(u.id)?.plan ?? null),
+        expiresAt: admin ? null : (m.get(u.id)?.expires_at ?? null),
         joinedAt: m.get(u.id)?.joined_at ?? null,
         hasKey: k.has(u.id),
       };
@@ -41,13 +51,13 @@ export async function GET() {
   return NextResponse.json({ members: list });
 }
 
-/** 내보내기(block) · 다시 허용(allow) · 계정 삭제(delete) */
+/** 내보내기(block) · 다시 허용(allow) · 수강생(무제한)으로 바꾸기(student) · 계정 삭제(delete) */
 export async function PATCH(req: Request) {
   const me = await adminOnly();
   if (me instanceof NextResponse) return me;
   const body = (await req.json().catch(() => null)) as { userId?: string; action?: string } | null;
   const id = body?.userId;
-  if (!id || !["block", "allow", "delete"].includes(body?.action ?? "")) {
+  if (!id || !["block", "allow", "student", "delete"].includes(body?.action ?? "")) {
     return NextResponse.json({ error: "잘못된 요청이에요." }, { status: 400 });
   }
   if (id === me.id) return NextResponse.json({ error: "내 계정은 여기서 바꿀 수 없어요." }, { status: 400 });
@@ -58,6 +68,13 @@ export async function PATCH(req: Request) {
     return NextResponse.json({ ok: true });
   }
   const { data: u } = await db.auth.admin.getUserById(id);
+  if (body!.action === "student") {
+    const { error } = await db
+      .from("members")
+      .upsert({ user_id: id, email: u.user?.email ?? null, status: "active", plan: "student", expires_at: null });
+    if (error) return NextResponse.json({ error: "바꾸지 못했어요. Supabase 에 access.sql 을 먼저 실행해 주세요." }, { status: 500 });
+    return NextResponse.json({ ok: true });
+  }
   const { error } = await db
     .from("members")
     .upsert({ user_id: id, email: u.user?.email ?? null, status: body!.action === "block" ? "blocked" : "active" });

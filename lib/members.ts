@@ -23,10 +23,34 @@ export function isAdmin(user: User | null): boolean {
   return providers.includes("google");
 }
 
+export type MemberInfo = {
+  status: MemberStatus;
+  /** 'year' = 일반 코드(기간제), 'student' = 수강생 코드(무제한), null = 예전 가입(무제한) */
+  plan: string | null;
+  /** 이용 마감 (null = 무제한) */
+  expiresAt: string | null;
+  /** 기간이 끝나서 코드를 다시 넣어야 함 */
+  expired: boolean;
+};
+
+/** 회원 정보 — 기간이 끝난 회원은 status 'none'(코드 다시 넣기)으로 돌려준다 */
+export async function memberInfo(user: User): Promise<MemberInfo> {
+  if (isAdmin(user)) return { status: "active", plan: "admin", expiresAt: null, expired: false };
+  const db = supabaseAdmin();
+  let { data, error } = await db.from("members").select("status, plan, expires_at").eq("user_id", user.id).maybeSingle();
+  if (error) {
+    // access.sql 을 아직 안 돌렸으면 예전처럼 상태만
+    ({ data } = (await db.from("members").select("status").eq("user_id", user.id).maybeSingle()) as never);
+  }
+  const row = data as { status?: MemberStatus; plan?: string | null; expires_at?: string | null } | null;
+  const status: MemberStatus = row?.status ?? "none";
+  const expiresAt = row?.expires_at ?? null;
+  const expired = status === "active" && !!expiresAt && new Date(expiresAt).getTime() < Date.now();
+  return { status: expired ? "none" : status, plan: row?.plan ?? null, expiresAt, expired };
+}
+
 export async function memberStatus(user: User): Promise<MemberStatus> {
-  if (isAdmin(user)) return "active";
-  const { data } = await supabaseAdmin().from("members").select("status").eq("user_id", user.id).maybeSingle();
-  return (data?.status as MemberStatus) ?? "none";
+  return (await memberInfo(user)).status;
 }
 
 /** 이용 가능한 회원인지 — 아니면 안내 오류 */
@@ -37,6 +61,21 @@ export async function requireMember(user: User): Promise<void> {
 }
 
 export const normalizeCode = (s: string) => s.trim().toUpperCase().replace(/\s+/g, "");
+
+export type AccessSettings = {
+  inviteCode: string;
+  /** 일반 코드로 들어온 사람의 이용 마감 (null = 무제한) */
+  inviteExpiresAt: string | null;
+  /** 수강생용 무제한 코드 */
+  studentCode: string;
+};
+
+export async function accessSettings(): Promise<AccessSettings> {
+  const db = supabaseAdmin();
+  const { data, error } = await db.from("app_settings").select("invite_code, invite_expires_at, student_code").eq("id", 1).maybeSingle();
+  if (error) return { inviteCode: await inviteCode(), inviteExpiresAt: null, studentCode: "" };
+  return { inviteCode: data?.invite_code ?? "", inviteExpiresAt: data?.invite_expires_at ?? null, studentCode: data?.student_code ?? "" };
+}
 
 export async function inviteCode(): Promise<string> {
   const { data } = await supabaseAdmin().from("app_settings").select("invite_code").eq("id", 1).maybeSingle();

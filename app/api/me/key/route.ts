@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { seal } from "@/lib/secret-box";
 import { AUTH_ENABLED } from "@/lib/supabase/env";
 import { currentUser, supabaseAdmin } from "@/lib/supabase/server";
-import { isAdmin, memberStatus } from "@/lib/members";
+import { isAdmin, memberInfo, memberStatus } from "@/lib/members";
 import { hasApiKey } from "@/lib/openai";
 
 export const runtime = "nodejs";
@@ -13,10 +13,11 @@ export async function GET() {
   if (!AUTH_ENABLED) return NextResponse.json({ auth: false });
   const user = await currentUser();
   if (!user) return NextResponse.json({ auth: true, loggedIn: false }, { status: 401 });
-  const [{ data }, member] = await Promise.all([
+  const [{ data }, info] = await Promise.all([
     supabaseAdmin().from("user_secrets").select("key_last4, updated_at").eq("user_id", user.id).maybeSingle(),
-    memberStatus(user),
+    memberInfo(user),
   ]);
+  const member = info.status;
   const admin = isAdmin(user);
   // 관리자는 키를 안 넣어도 서버의 운영자 키로 쓸 수 있다
   const serverKey = admin && !data && hasApiKey();
@@ -25,6 +26,9 @@ export async function GET() {
     loggedIn: true,
     email: user.email,
     member,
+    plan: info.plan,
+    expiresAt: info.expiresAt,
+    expired: info.expired,
     isAdmin: admin,
     // 이메일로 가입한 계정만 비밀번호가 있다 (구글·카카오는 없음)
     hasPassword: ((user.app_metadata?.providers as string[] | undefined) ?? [user.app_metadata?.provider as string]).includes("email"),
