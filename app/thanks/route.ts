@@ -27,7 +27,8 @@ export async function GET(req: Request) {
       headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
     });
   }
-  const appUrl = `${new URL(req.url).origin}/`;
+  // 코드를 주소에 실어 보내 로그인만 하면 자동 등록되게 한다 (이름이 code 면 proxy.ts 가 로그인 코드로 오해함)
+  const appUrl = `${new URL(req.url).origin}/mypage?invite=${encodeURIComponent(code)}`;
   const externalUrl = externalBrowserUrl(req.headers.get("user-agent") ?? "", appUrl);
   return new Response(thanksHtml({ code, coupon, appUrl, externalUrl }), {
     // 카카오톡이면 버튼 주소가 달라지므로 공용 캐시에는 두지 않는다

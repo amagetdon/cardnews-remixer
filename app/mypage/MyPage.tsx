@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { signedOut } from "@/lib/cloud-sync";
 import { supabaseBrowser } from "@/lib/supabase/client";
 
@@ -39,17 +39,30 @@ export default function MyPage() {
   const [toast, setToast] = useState<string | null>(null);
   const [askDelete, setAskDelete] = useState(false);
   const [code, setCode] = useState("");
+  const autoJoined = useRef(false);
 
   const load = async () => {
     const res = await fetch("/api/me/key");
     const data = await res.json().catch(() => ({}));
-    if (res.status === 401) return router.replace("/login?next=/mypage");
+    if (res.status === 401) return router.replace(`/login?next=${encodeURIComponent(`/mypage${window.location.search}`)}`);
     setSt(data);
   };
   useEffect(() => {
     if (sb) void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // 선물 안내(/thanks)에서 온 사람은 주소에 이용 코드가 붙어 있다 → 로그인만 하면 자동으로 등록
+  useEffect(() => {
+    const invite = new URLSearchParams(window.location.search).get("invite");
+    if (!st || !invite || autoJoined.current) return;
+    autoJoined.current = true;
+    window.history.replaceState(null, "", "/mypage");
+    if (st.member !== "none") return;
+    setCode(invite);
+    void join(invite);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [st]);
 
   if (!sb) {
     return (
@@ -79,17 +92,17 @@ export default function MyPage() {
     }
   };
 
-  const join = async () => {
+  async function join(value: string) {
     setError(null);
     setBusy(true);
     try {
-      const res = await fetch("/api/me/join", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) });
+      const res = await fetch("/api/me/join", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: value }) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "확인하지 못했어요.");
-      if (st.member === "active" && data.plan !== "student") throw new Error("수강생 코드가 아니에요. 받은 수강생 코드를 다시 확인해 주세요.");
+      if (st?.member === "active" && data.plan !== "student") throw new Error("수강생 코드가 아니에요. 받은 수강생 코드를 다시 확인해 주세요.");
       setCode("");
       setToast(
-        st.member === "active"
+        st?.member === "active"
           ? "수강생 코드 확인! 이제 기간 없이 계속 쓸 수 있어요."
           : data.plan === "student"
             ? "환영해요! 수강생은 기간 없이 쓸 수 있어요. 아래에 내 OpenAI API 키를 넣으면 바로 시작이에요."
@@ -101,7 +114,7 @@ export default function MyPage() {
     } finally {
       setBusy(false);
     }
-  };
+  }
 
   const remove = async () => {
     await fetch("/api/me/key", { method: "DELETE" });
@@ -158,13 +171,13 @@ export default function MyPage() {
             type="text"
             value={code}
             onChange={(e) => setCode(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && code.trim() && join()}
+            onKeyDown={(e) => e.key === "Enter" && code.trim() && join(code)}
             placeholder="예) DON-XXXXXX"
             autoComplete="off"
             spellCheck={false}
             style={{ textTransform: "uppercase", letterSpacing: "0.05em" }}
           />
-          <button className="btn btn-primary btn-block" onClick={join} disabled={busy || !code.trim()}>
+          <button className="btn btn-primary btn-block" onClick={() => join(code)} disabled={busy || !code.trim()}>
             {busy ? "확인 중…" : "코드 확인하고 시작하기"}
           </button>
         </section>
@@ -178,13 +191,13 @@ export default function MyPage() {
               type="text"
               value={code}
               onChange={(e) => setCode(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && code.trim() && join()}
+              onKeyDown={(e) => e.key === "Enter" && code.trim() && join(code)}
               placeholder="수강생 코드"
               autoComplete="off"
               spellCheck={false}
               style={{ textTransform: "uppercase", letterSpacing: "0.05em" }}
             />
-            <button className="btn btn-primary btn-block" onClick={join} disabled={busy || !code.trim()}>
+            <button className="btn btn-primary btn-block" onClick={() => join(code)} disabled={busy || !code.trim()}>
               {busy ? "확인 중…" : "수강생 코드 넣기"}
             </button>
           </div>

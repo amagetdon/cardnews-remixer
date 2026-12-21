@@ -57,13 +57,13 @@ export default function LoginForm() {
     setBusy(true);
     try {
       if (mode === "signup") {
-        const { data, error: e } = await sb.auth.signUp({ email, password: pw, options: { emailRedirectTo: callback("/mypage") } });
+        const { data, error: e } = await sb.auth.signUp({ email, password: pw, options: { emailRedirectTo: callback(next.startsWith("/mypage") ? next : "/mypage") } });
         if (e) throw e;
         if (!data.session) {
           setInfo(`${email} 로 인증 메일을 보냈어요. 메일의 링크를 누르면 가입이 끝나요. (메일이 안 보이면 스팸함도 확인해 주세요)`);
           return;
         }
-        router.replace("/mypage");
+        router.replace(next.startsWith("/mypage") ? next : "/mypage");
       } else {
         const { error: e } = await sb.auth.signInWithPassword({ email, password: pw });
         if (e) throw e;
