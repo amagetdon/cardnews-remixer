@@ -9,7 +9,7 @@ export async function GET(req: Request) {
   const to = next && next.startsWith("/") && !next.startsWith("//") ? next : "/mypage";
   if (code) {
     const { error } = await (await supabaseServer()).auth.exchangeCodeForSession(code);
-    if (error) return NextResponse.redirect(new URL(`/login?error=${encodeURIComponent("로그인을 마치지 못했어요. 다시 시도해 주세요.")}`, url.origin));
+    if (error) return NextResponse.redirect(new URL(`/login?error=${encodeURIComponent("로그인을 마치지 못했어요. 다시 로그인해 주세요. 인증 메일을 눌러서 오셨다면 가입한 이메일과 비밀번호로 로그인하면 돼요.")}`, url.origin));
   }
   return NextResponse.redirect(new URL(to, url.origin));
 }
