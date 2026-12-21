@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
+import { externalBrowserUrl, isInAppBrowser } from "@/lib/in-app";
 import { supabaseBrowser } from "@/lib/supabase/client";
 
 type Mode = "login" | "signup";
@@ -33,6 +34,13 @@ export default function LoginForm() {
 
   const social = async (provider: "google" | "kakao") => {
     setError(null);
+    // 구글은 카카오톡·인스타그램 안에서 로그인이 막힌다 → 사파리·크롬으로 넘긴다
+    if (provider === "google" && isInAppBrowser(navigator.userAgent)) {
+      const external = externalBrowserUrl(navigator.userAgent, window.location.href);
+      setInfo("구글 로그인은 앱 안에서 막혀 있어요. 사파리나 크롬으로 열어서 로그인하거나, '카카오로 로그인'을 눌러 주세요.");
+      if (external) window.location.assign(external);
+      return;
+    }
     setBusy(true);
     const { error: e } = await sb.auth.signInWithOAuth({ provider, options: { redirectTo: callback(next) } });
     if (e) {
@@ -70,6 +78,8 @@ export default function LoginForm() {
             ? "이미 가입된 이메일이에요. '로그인'으로 들어와 주세요."
             : /Email not confirmed/i.test(msg)
               ? "아직 메일 인증이 안 됐어요. 받은 메일의 링크를 눌러 주세요."
+              : /rate limit/i.test(msg)
+                ? "지금 가입하는 분이 많아 인증 메일을 보내지 못했어요. '카카오로 시작하기'를 누르면 바로 가입돼요."
               : "잠시 문제가 생겼어요. 다시 시도해 주세요.",
       );
     } finally {

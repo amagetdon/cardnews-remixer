@@ -40,5 +40,5 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   // 정적 파일·이미지·인기 게시물 썸네일은 건너뛴다
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|api/hot|api/image|.*\\.(?:png|jpg|jpeg|webp|svg|ico|woff2)$).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|thanks|api/hot|api/image|.*\\.(?:png|jpg|jpeg|webp|svg|ico|woff2)$).*)"],
 };
