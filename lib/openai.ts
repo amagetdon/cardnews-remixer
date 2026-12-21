@@ -53,6 +53,10 @@ export function friendlyError(e: unknown): string {
     return "AI에 요청이 한꺼번에 몰려서 잠깐 막혔어요(1분당 한도). 1분 뒤 다시 눌러 주세요.";
   }
   if (e instanceof OpenAI.AuthenticationError) return "AI 키가 올바르지 않아요. 마이페이지에서 OpenAI API 키를 다시 넣어 주세요.";
+  // 사진 모델은 계정에 따라 OpenAI 본인(조직) 인증을 요구한다 — 기다려도 안 풀리니 할 일을 알려 준다
+  if (e instanceof OpenAI.APIError && /must be verified|verify organization/i.test(e.message)) {
+    return "OpenAI에서 본인 인증이 필요하대요. 마이페이지의 'API 키 받는 법' 5번을 보고 인증한 뒤 다시 눌러 주세요.";
+  }
   if (e instanceof OpenAI.NotFoundError) return "AI 모델을 찾을 수 없어요. 관리자에게 모델 설정을 확인해 달라고 알려 주세요.";
   if (e instanceof OpenAI.BadRequestError && e.code === "moderation_blocked") {
     return "AI가 이 사진은 안전 기준 때문에 바꿀 수 없대요. 다른 사진으로 바꿔서 시도해 주세요.";
