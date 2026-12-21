@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import KeyGuide from "./KeyGuide";
 import { signedOut } from "@/lib/cloud-sync";
 import { supabaseBrowser } from "@/lib/supabase/client";
 
@@ -257,16 +258,7 @@ export default function MyPage() {
           </div>
         )}
 
-        <details>
-          <summary className="muted" style={{ cursor: "pointer", padding: "6px 0" }}>API 키는 어디서 받나요?</summary>
-          <ol className="guide">
-            <li><a href="https://platform.openai.com/signup" target="_blank" rel="noreferrer">platform.openai.com</a> 에 가입·로그인</li>
-            <li>왼쪽 <b>Billing(결제)</b>에서 카드 등록 후 5~10달러 충전</li>
-            <li><b>Limits(한도)</b>에서 월 사용 한도를 정해 두면 안심이에요</li>
-            <li><a href="https://platform.openai.com/api-keys" target="_blank" rel="noreferrer">API keys</a> → <b>Create new secret key</b> → 나온 키를 복사해서 위 칸에 붙여 넣기</li>
-          </ol>
-          <p className="muted small" style={{ margin: 0 }}>대략 게시물 1개(4장, 사진 포함)에 수십~백 원대예요. 사진 없이 글만이면 훨씬 적어요.</p>
-        </details>
+        {!st.serverKey && <KeyGuide open={!st.hasKey} />}
       </section>
       )}
 

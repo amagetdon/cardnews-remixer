@@ -1,0 +1,28 @@
+.kg > summary { cursor: pointer; padding: 12px 0; font-weight: 700; }
+.kg-list { list-style: none; margin: 8px 0 16px; padding: 0; display: grid; gap: 28px; }
+.kg-step { display: grid; gap: 12px; min-width: 0; }
+.kg-step h3 { margin: 0; display: flex; align-items: center; gap: 10px; font-size: 18px; line-height: 1.4; }
+.kg-step p, .kg-step ul { margin: 0; line-height: 1.65; }
+.kg-step ul { padding-left: 20px; }
+.kg-step a.btn { text-decoration: none; }
+.kg-num { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--primary); color: #fff; font-size: 15px; }
+.kg-warn { color: var(--danger); font-weight: 700; }
+/* OpenAI 폰 화면을 본뜬 그림: 라이트·다크 모두 어두운 화면 그대로 */
+.kg-phone { width: 100%; max-width: 320px; margin: 0 auto; border-radius: 18px; background: #212121; color: #f3f3f3; border: 1px solid #3a3a3a; overflow: hidden; font-size: 14px; }
+.kg-top { display: flex; justify-content: space-between; align-items: center; min-height: 52px; padding: 8px 16px; border-bottom: 1px solid #3a3a3a; font-size: 16px; }
+.kg-body { display: grid; gap: 8px; padding: 16px; justify-items: start; }
+.kg-dim { color: #b4b4b4; font-size: 13px; }
+.kg-big { font-size: 26px; }
+.kg-btn { background: #fff; color: #111; border-radius: 10px; padding: 9px 14px; font-weight: 600; }
+.kg-right { justify-self: end; }
+.kg-dots { background: #414141; border-radius: 8px; padding: 2px 10px; font-weight: 700; }
+.kg-menu { justify-self: end; display: grid; gap: 6px; background: #353535; border-radius: 12px; padding: 10px; }
+.kg-menu > span { padding: 6px 10px; border-radius: 8px; }
+.kg-field { width: 100%; border: 1px solid #5a5a5a; border-radius: 10px; padding: 9px 12px; color: #b4b4b4; }
+.kg-seg { display: flex; gap: 4px; background: #111; border-radius: 10px; padding: 4px; }
+.kg-seg > * { padding: 5px 9px; border-radius: 7px; }
+.kg-seg > b { background: #414141; }
+.kg-copy { display: flex; gap: 8px; width: 100%; align-items: center; }
+/* 눌러야 할 곳 */
+.kg-hit { outline: 3px solid #ff4d4f; outline-offset: 3px; }
+#api-key { scroll-margin-top: 120px; }
