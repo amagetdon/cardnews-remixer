@@ -1,4 +1,4 @@
-import { getFontEmbedCSS, toBlob } from "html-to-image";
+import { getFontEmbedCSS, toBlob, toCanvas } from "html-to-image";
 import JSZip from "jszip";
 import { SLIDE_W } from "@/lib/layout";
 
@@ -11,18 +11,70 @@ export async function renderSlides(
   const blobs: Blob[] = [];
   for (const node of nodes) {
     const fontEmbedCSS = await getFontEmbedCSS(node);
-    const blob = await toBlob(node, {
-      width: SLIDE_W,
-      height: node.offsetHeight,
-      pixelRatio: 1,
-      fontEmbedCSS,
-      cacheBust: false,
-    });
+    const blob = await renderSlide(node, fontEmbedCSS);
     if (!blob) throw new Error("이미지를 만들지 못했어요.");
     blobs.push(blob);
     onProgress?.(blobs.length);
   }
   return blobs;
+}
+
+/**
+ * 한 장 그리기.
+ * 아이폰·맥 사파리는 html-to-image(SVG 속 HTML)로 그릴 때 <img> 사진이 다 풀리기 전에 찍어서 사진 칸이 비어 나온다.
+ * 그래서 사진은 직접 캔버스에 그리고, 나머지만 html-to-image로 그려 순서대로 겹친다:
+ *   ① 바탕(장 자체의 배경) → ② 사진(object-fit: cover) → ③ 글씨·그라데이션 등 나머지
+ * (SlideCard 에서 사진 <img> 는 맨 아래에 깔리고 그 위로 나머지가 덮는다)
+ */
+async function renderSlide(node: HTMLElement, fontEmbedCSS: string): Promise<Blob | null> {
+  const width = SLIDE_W;
+  const height = node.offsetHeight;
+  const base = { width, height, pixelRatio: 1, fontEmbedCSS, cacheBust: false };
+  const photos = Array.from(node.querySelectorAll("img"));
+  if (!photos.length) return toBlob(node, base);
+  await Promise.all(photos.map((img) => img.decode().catch(() => undefined)));
+
+  const bg = await toCanvas(node, { ...base, filter: () => false });
+  const top = await toCanvas(node, {
+    ...base,
+    filter: (el) => !(el instanceof HTMLImageElement),
+    style: { background: "transparent" },
+  });
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return toBlob(node, base);
+  ctx.drawImage(bg, 0, 0, width, height);
+  for (const img of photos) drawCover(ctx, img, node);
+  ctx.drawImage(top, 0, 0, width, height);
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+  // 아이폰은 캔버스 메모리 한도가 빡빡해서 바로 비운다
+  for (const c of [bg, top, canvas]) { c.width = 0; c.height = 0; }
+  return blob;
+}
+
+/** <img> 한 장을 화면에 보이는 그 자리·크기대로(object-fit: cover, 가운데 기준) 그린다 */
+function drawCover(ctx: CanvasRenderingContext2D, img: HTMLImageElement, root: HTMLElement) {
+  if (!img.naturalWidth || !img.naturalHeight || getComputedStyle(img).visibility === "hidden") return;
+  let x = 0;
+  let y = 0;
+  for (let el: HTMLElement | null = img; el && el !== root; el = el.offsetParent as HTMLElement | null) {
+    x += el.offsetLeft;
+    y += el.offsetTop;
+  }
+  const w = img.offsetWidth;
+  const h = img.offsetHeight;
+  if (!w || !h) return;
+  const scale = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+  const sw = w / scale;
+  const sh = h / scale;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+  ctx.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) / 2, sw, sh, x, y, w, h);
+  ctx.restore();
 }
 
 export async function downloadZip(
