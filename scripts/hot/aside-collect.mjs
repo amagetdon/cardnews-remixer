@@ -62,6 +62,7 @@ function scrapeProfile(account) {
 await openTab("https://www.instagram.com/${account}/");
 await sleep(2000);
 const loginWall = await page.evaluate(() => !!document.querySelector('input[name="username"]') || /가입하기/.test(document.querySelector('[role="dialog"]')?.innerText || ""));
+const gone = !loginWall && await page.evaluate(() => /이용할 수 없습니다|isn't available|Page isn't available|페이지를 사용할 수 없습니다/.test(document.title + " " + document.body.innerText.slice(0, 600)));
 const followers = await page.evaluate(() => ([...document.querySelectorAll("a, span, li")].map(e => (e.innerText || "").trim()).find(t => /^팔로워\\s/.test(t)) || ""));
 const done = new Map();
 let idle = 0;
@@ -81,7 +82,7 @@ for (let k = 0; !loginWall && k < 60 && done.size < ${MAX_POSTS} && Date.now() -
   if (idle >= 3) break;
   await page.mouse.wheel(0, 1800); await sleep(900);
 }
-__out = { loginWall, followers, posts: [...done.entries()] };
+__out = { loginWall, gone, followers, posts: gone ? [] : [...done.entries()] };
 `);
 }
 
@@ -329,6 +330,7 @@ async function main() {
   ensureAside();
 
   const fresh = [];
+  const gone = new Set();
   let okAccounts = 0;
   for (const account of accounts) {
     let r;
@@ -342,6 +344,16 @@ async function main() {
       }
     }
     if (!r) continue;
+    // 삭제·비공개 전환된 계정: 그 계정 게시물은 인기 목록에서 뺀다 (눌러도 못 가져와서 오류만 남)
+    if (r.gone) {
+      // 한 번 안 보인 걸로 바로 지우지 않는다(인스타 일시 오류 대비): 하루 넘게 계속 안 보이면 그때 뺀다
+      const since = db.accounts[account]?.goneSince || Date.now();
+      db.accounts[account] = { ...db.accounts[account], goneSince: since };
+      if (Date.now() - since > 20 * 3600_000) { gone.add(account); log(`  @${account}: 계정이 삭제됐거나 볼 수 없어요(하루 넘게) → 이 계정 게시물은 목록에서 뺌`); }
+      else log(`  @${account}: 계정이 안 보여요 — 내일도 그러면 목록에서 뺄게요`);
+      continue;
+    }
+    if (db.accounts[account]?.goneSince) delete db.accounts[account].goneSince;
     if (r.loginWall) throw new Error("Aside 브라우저에 인스타그램 로그인이 풀렸어요. Aside에서 instagram.com 에 다시 로그인해 주세요.");
     if (r.followers) db.accounts[account] = { ...db.accounts[account], followers: parseCount(r.followers.replace(/^팔로워/, "")) };
     // 격자 숫자는 [좋아요, 댓글] 순서. 하나만 보이면(좋아요 숨김 또는 댓글 끔) 옆 아이콘 모양으로 구분한다
@@ -426,6 +438,11 @@ async function main() {
   if (blocked.length) log(`  슬라이드 받음 ${gotSlides}/${blocked.length}개`);
 
   process.env.SHARP_PATH ||= path.join(BASE, "sharp/node_modules/sharp/lib/index.js");
+  if (gone.size) {
+    const before = db.posts.length;
+    db.posts = db.posts.filter((p) => !gone.has(p.account));
+    log(`  없어진 계정(${[...gone].join(", ")}) 게시물 ${before - db.posts.length}개 뺌`);
+  }
   await saveHot({ out: OUT, accounts, db, fresh: finalFresh });
   // 마지막 안전장치: 모은 게시물 수가 크게 줄었으면 올리지 않는다
   const after = JSON.parse(fs.readFileSync(path.join(OUT, "posts.json"), "utf8")).posts.length;

@@ -112,11 +112,13 @@ const BASE = `http://127.0.0.1:${PORT}`;
     assert.deepEqual(size, [1080, 1350]);
     assert.ok(await page.locator(".preview-frame >> nth=1").getByText("직접 고친 본문").isVisible(), "글은 그대로");
     console.log("✓ AI 새 사진(데모): 로딩 표시 → 2번 장 배경이 1080×1350 새 사진으로 교체");
-    await card2.locator("button:has-text('이전 사진으로')").click();
+    await card2.locator("button:has-text('← 이전')").click();
     assert.equal(await srcOf(), original2);
+    await card2.locator("button:has-text('다음 →')").click();
+    assert.equal(await srcOf(), generated, "다음 사진으로 가면 새 사진이 그대로 있음");
     await card2.locator("button:has-text('AI 새 사진')").click();
     await card2.locator(".preview-overlay").waitFor({ state: "detached", timeout: 30_000 });
-    console.log("✓ 이전 사진으로 되돌리기 / 다시 만들기");
+    console.log("✓ 이전/다음 사진 오가기 / 다시 만들기");
 
     // 맨 위 '← 처음으로' — 한 번 확인한 뒤에만 돌아간다 (실수로 작업물이 날아가지 않게)
     await page.click("button:has-text('← 처음으로')");
