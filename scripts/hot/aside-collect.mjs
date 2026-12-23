@@ -86,6 +86,43 @@ __out = { loginWall, followers, posts: [...done.entries()] };
 }
 
 /**
+ * 2026-12 부터 인스타가 프로필 격자에 마우스를 올려도 좋아요·댓글 수를 보여주지 않는다.
+ * 그래서 숫자가 안 보인 게시물은 게시물 페이지를 직접 열어 안에 든 데이터(like_count·comment_count)를 읽는다.
+ * 한 번에 너무 오래 걸리지 않게 여러 번 나눠 부른다.
+ */
+function scrapeCounts(codes) {
+  return repl(`
+const res = {};
+const t0 = Date.now();
+for (const c of ${JSON.stringify(codes)}) {
+  if (Date.now() - t0 > 120000) break;
+  try {
+    if (!tabs.length) await openTab("https://www.instagram.com/p/" + c + "/");
+    else await page.goto("https://www.instagram.com/p/" + c + "/");
+    let m = null;
+    for (let i = 0; i < 8 && !m; i++) {
+      await sleep(400);
+      m = await page.evaluate((code) => {
+        const find = (o, d = 0) => {
+          if (!o || typeof o !== "object" || d > 300) return null;
+          if (o.code === code && ("media_type" in o) && ("comment_count" in o)) return o;
+          for (const v of Array.isArray(o) ? o : Object.values(o)) { const r = find(v, d + 1); if (r) return r; }
+          return null;
+        };
+        for (const s of document.querySelectorAll('script[type="application/json"]')) {
+          try { const x = find(JSON.parse(s.textContent)); if (x) return { likes: x.like_count ?? null, comments: x.comment_count ?? 0, reel: x.media_type === 2 }; } catch (e) {}
+        }
+        return null;
+      }, c);
+    }
+    if (m) res[c] = m;
+  } catch (e) {}
+}
+__out = res;
+`);
+}
+
+/**
  * 게시물 종류 확인 (한 번 확인한 게시물은 posts.json 에 kind 로 기억해서 다시 안 본다)
  * 임베드 페이지 한 장으로: 캐러셀인지, 슬라이드 중 영상이 있는지, 장수, 캡션
  */
@@ -311,9 +348,24 @@ async function main() {
     const heartIcons = new Map();
     for (const [, v] of r.posts) if (v.stats?.length === 2) heartIcons.set(v.stats[0][1], (heartIcons.get(v.stats[0][1]) || 0) + 1);
     const heart = [...heartIcons.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+    // 격자에서 숫자를 못 읽은 게시물은 게시물 페이지에서 직접 읽는다
+    const missing = r.posts.map(([href, v]) => [href.match(/\/p\/([^/]+)/)?.[1], v]).filter(([c, v]) => c && !v.reel && !v.stats?.length).map(([c]) => c);
+    const counts = {};
+    for (let k = 0; k < missing.length; k += 20) {
+      try { Object.assign(counts, scrapeCounts(missing.slice(k, k + 20))); }
+      catch (e) { log(`⚠ @${account} 숫자 읽기 실패: ${e.message.slice(0, 160)}`); }
+    }
+    if (missing.length) log(`  @${account}: 게시물 페이지에서 숫자 읽음 ${Object.keys(counts).length}/${missing.length}`);
     for (const [href, v] of r.posts) {
       const code = href.match(/\/p\/([^/]+)/)?.[1];
-      if (!code || v.reel || !v.stats?.length) continue;
+      if (!code || v.reel) continue;
+      const c = counts[code];
+      if (c) {
+        if (c.reel) continue;
+        fresh.push({ code, account, likes: c.likes ?? known.get(code)?.likes ?? 0, comments: c.comments, imageUrl: v.src || undefined });
+        continue;
+      }
+      if (!v.stats?.length) continue;
       let likes, comments;
       if (v.stats.length >= 2) [likes, comments] = [parseCount(v.stats[0][0]), parseCount(v.stats[1][0])];
       else if (heart && v.stats[0][1] === heart) [likes, comments] = [parseCount(v.stats[0][0]), 0];
