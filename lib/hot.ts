@@ -20,6 +20,6 @@ export type HotData = {
   posts: Record<string, HotPost>;
 };
 
-const REPO = process.env.HOT_DATA_REPO || "commerce-netizen/cardnews-remixer";
+const REPO = process.env.HOT_DATA_REPO || "amagetdon/cardnews-remixer";
 const BRANCH = process.env.HOT_DATA_BRANCH || "hot-data";
 export const hotRawUrl = (file: string) => `https://raw.githubusercontent.com/${REPO}/${BRANCH}/${file}`;
