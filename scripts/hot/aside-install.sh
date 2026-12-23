@@ -4,7 +4,7 @@
 set -e
 BASE="$HOME/.cardnews-hot"
 mkdir -p "$BASE/logs" "$HOME/Library/LaunchAgents"
-[ -d "$BASE/repo/.git" ] || git clone -q https://github.com/commerce-netizen/cardnews-remixer.git "$BASE/repo"
+[ -d "$BASE/repo/.git" ] || git clone -q https://github.com/amagetdon/cardnews-remixer.git "$BASE/repo"
 cp "$(dirname "$0")/aside-run.sh" "$BASE/run.sh" && chmod +x "$BASE/run.sh"
 PLIST="$HOME/Library/LaunchAgents/com.cardnews.hot-collect.plist"
 cat > "$PLIST" <<PL

@@ -6,7 +6,7 @@ mkdir -p "$BASE/logs"
 LOG="$BASE/logs/$(date +%Y-%m-%d).log"
 {
   echo "===== $(date '+%F %T') ====="
-  [ -d "$BASE/repo/.git" ] || git clone -q https://github.com/commerce-netizen/cardnews-remixer.git "$BASE/repo"
+  [ -d "$BASE/repo/.git" ] || git clone -q https://github.com/amagetdon/cardnews-remixer.git "$BASE/repo"
   git -C "$BASE/repo" fetch -q origin
   # main 에 Aside 수집기가 들어가 있으면 main, 아직 머지 전이면 작업 브랜치 코드 사용
   if git -C "$BASE/repo" cat-file -e origin/main:scripts/hot/aside-collect.mjs 2>/dev/null; then REF=origin/main; else REF=origin/feat/aside-collector; fi
