@@ -17,7 +17,7 @@ import { chars, checkScript, targetRange, tidyCaption, tidyLine } from "./qualit
 import { type Line, type VideoPlan } from "./shared";
 
 type Frame = { t: number; dataUrl: string };
-export type WriteInput = { frames: Frame[]; caption: string; cta: string; duration: number; maxChars: number; speed: number; slotText: string };
+export type WriteInput = { frames: Frame[]; caption: string; cta: string; duration: number; maxChars: number; speed: number; slotText: string; direction?: string };
 
 const MODEL_FALLBACK = process.env.OPENAI_TEXT_MODEL_FALLBACK || "";
 
@@ -55,7 +55,7 @@ const versionSchema = (maxChars: number) =>
   });
 type Version = z.infer<ReturnType<typeof versionSchema>>;
 
-function instructions(x: Persona, range: { min: number; max: number }, maxChars: number): string {
+function instructions(x: Persona, range: { min: number; max: number }, maxChars: number, direction = ""): string {
   return [
     "당신은 한국 쿠팡파트너스 쇼핑 릴스 전문 대본 작가입니다. 조회수보다 '댓글로 링크 받기'가 목적인 전환형 쇼츠를 씁니다.",
     "시청자: 인스타 릴스를 넘기며 보는 한국 20~40대. 1초 안에 멈추지 않으면 넘깁니다. 광고 냄새가 나면 바로 넘깁니다.",
@@ -69,6 +69,7 @@ function instructions(x: Persona, range: { min: number; max: number }, maxChars:
     "좋은 대본: 짧은 줄, 말하듯 자연스러운 구어체, 한 줄에 한 가지 정보, 시연 줄은 화면 동작을 그대로 말로('꾹 누르면', '쭉 당기면').",
     `금지: ${PERSONA_COMMON} ${(x.banned ?? []).length ? `쓰면 안 되는 말: ${x.banned!.join(", ")}.` : ""} 원본 문장 그대로 옮기기, '여러분', 해시태그, 마지막 댓글 안내 줄(따로 붙임).`,
     x.example ? `예시 대본(짜임·말투·줄 길이만 참고, 내용은 이 영상 제품으로 새로):\n${x.example}` : "",
+    direction ? `이용자 편집 설정:\n${direction}` : "",
   ]
     .filter(Boolean)
     .join("\n");
@@ -115,7 +116,7 @@ export async function writeVersion(x: Persona, i: WriteInput): Promise<VideoPlan
   }
   const req = (extra: ResponseInputContent[] = []) => ({
     model: TEXT_MODEL,
-    instructions: instructions(x, range, i.maxChars),
+    instructions: instructions(x, range, i.maxChars, i.direction),
     input: [{ role: "user" as const, content: [...frameContent(i, "이 영상으로 대본을 써 주세요."), ...extra] }],
     text: { format: zodTextFormat(versionSchema(i.maxChars), "script_version") },
     reasoning: { effort: "medium" as const },

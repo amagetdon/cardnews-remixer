@@ -28,9 +28,18 @@ export function withEnds(lines: { start: number; text: string; scene?: number }[
 
 /** 목소리 (OpenAI TTS, 이용자 본인 키) */
 export const VOICES = [
-  { id: "coral", label: "밝은 여자 목소리" },
-  { id: "nova", label: "차분한 여자 목소리" },
-  { id: "ash", label: "남자 목소리" },
+  { id: "coral", label: "코랄 · 밝은 여자" },
+  { id: "nova", label: "노바 · 차분한 여자" },
+  { id: "shimmer", label: "시머 · 부드러운 여자" },
+  { id: "sage", label: "세이지 · 또렷한 여자" },
+  { id: "marin", label: "마린 · 자연스러운 여자" },
+  { id: "ballad", label: "발라드 · 감성 남자" },
+  { id: "ash", label: "애시 · 남자" },
+  { id: "echo", label: "에코 · 낮은 남자" },
+  { id: "onyx", label: "오닉스 · 굵은 남자" },
+  { id: "verse", label: "버스 · 활기찬 남자" },
+  { id: "cedar", label: "시더 · 자연스러운 남자" },
+  { id: "alloy", label: "얼로이 · 중성" },
 ] as const;
 export type VoiceId = (typeof VOICES)[number]["id"];
 
