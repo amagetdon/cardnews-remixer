@@ -202,13 +202,29 @@ function pushData() {
   g("push", "-qf", `https://github.com/${REPO}.git`, BRANCH);
 }
 
+let fallbackLeft = Number(process.env.REELS_THUMB_FALLBACK || 400); // 한 번 실행에 대체 주소로 받을 최대 개수 (나머지는 다음 날)
+
 async function saveThumb(code, url, sharp) {
   const file = path.join(OUT, "thumbs", `${code}.webp`);
-  if (fs.existsSync(file) || !url) return fs.existsSync(file);
+  if (fs.existsSync(file)) return true;
+  const get = async (u) => {
+    try {
+      const res = await fetch(u, { signal: AbortSignal.timeout(20_000), headers: { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36" } });
+      if (!res.ok || !/image/.test(res.headers.get("content-type") || "")) return null;
+      return Buffer.from(await res.arrayBuffer());
+    } catch {
+      return null;
+    }
+  };
+  // ① 받은 표지 주소 (만료됐을 수 있음) → ② 인스타 공개 표지 주소 /p/코드/media/?size=m (로그인 필요 없음)
+  let buf = url ? await get(url) : null;
+  if (!buf && fallbackLeft > 0) {
+    fallbackLeft--;
+    buf = await get(`https://www.instagram.com/p/${code}/media/?size=m`);
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  if (!buf) return false;
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
-    if (!res.ok) return false;
-    const buf = Buffer.from(await res.arrayBuffer());
     if (sharp) await sharp(buf).resize(360).webp({ quality: 72 }).toFile(file);
     else fs.writeFileSync(file, buf);
     return true;
@@ -281,10 +297,11 @@ async function main() {
   } catch {}
   // 썸네일: 인스타 CDN 주소는 며칠 뒤 만료되므로 받을 수 있을 때 webp 로 저장해 둔다 (한 번 받은 건 다시 안 받음)
   let newThumbs = 0;
-  const codes = Object.keys(reels);
-  for (let i = 0; i < codes.length; i += 8) {
+  // 댓글 많은 것부터 (대체 주소 개수 제한이 있어서 중요한 것부터 채움)
+  const codes = Object.keys(reels).sort((a, b) => (reels[b].comments || 0) - (reels[a].comments || 0));
+  for (let i = 0; i < codes.length; i += 4) {
     await Promise.all(
-      codes.slice(i, i + 8).map(async (c) => {
+      codes.slice(i, i + 4).map(async (c) => {
         const x = reels[c];
         const had = fs.existsSync(path.join(OUT, "thumbs", `${c}.webp`));
         x.thumb = await saveThumb(c, x.thumbUrl, sharp);
