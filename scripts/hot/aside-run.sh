@@ -19,11 +19,15 @@ LOG="$BASE/logs/$(date +%Y-%m-%d).log"
   # caffeinate: 수집하는 동안 맥이 잠들지 않게
   ok=0
   for i in 1 2 3 4 5; do
-    if caffeinate -i node "$BASE/repo/scripts/hot/aside-collect.mjs"; then ok=1; break; fi
+    caffeinate -i node "$BASE/repo/scripts/hot/aside-collect.mjs"; rc=$?
+    if [ $rc = 0 ]; then ok=1; break; fi
+    # 인스타 '사람인지 확인' 화면(종료 코드 2)이면 다시 시도하지 않고 바로 다음 단계로
+    if [ $rc = 2 ]; then echo "⛔ 인스타 사람 확인 화면 — 카드뉴스 수집 건너뜀 (기존 데이터 유지)"; break; fi
     echo "다시 시도 ($i/5) — 15분 뒤"; sleep 900
   done
   [ $ok = 1 ] || echo "❌ 오늘 수집 실패 — 사이트에는 어제 데이터가 그대로 보여요"
   # 영상 만들기 > 인기 영상 (쇼핑 릴스) — 실패해도 카드뉴스 수집에는 영향 없음
+  # 수집 출처는 scripts/reels/accounts.json 의 "source" 하나로 정한다: "timeto"(타임투 순위판) / "instagram"(이 Aside 로 직접)
   if [ -f "$BASE/repo/scripts/reels/aside-collect-reels.mjs" ]; then
     caffeinate -i node "$BASE/repo/scripts/reels/aside-collect-reels.mjs" || echo "❌ 인기 영상 수집 실패 — 어제 데이터 그대로"
   fi

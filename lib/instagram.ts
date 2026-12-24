@@ -364,13 +364,102 @@ function reelFromHtml(html: string): ReelResult | null {
   }
 }
 
+/** 숏코드 → 미디어 번호(pk) */
+function shortcodeToPk(code: string): string {
+  const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  let pk = BigInt(0);
+  for (const c of code.slice(0, 11)) pk = pk * BigInt(64) + BigInt(A.indexOf(c));
+  return pk.toString();
+}
+
 /**
- * 릴스 영상 주소 — 임베드 페이지 → GraphQL → 렌더링 프록시 순서로 찾는다.
+ * 로그인 없이 보는 게시물 화면이 쓰는 쿼리(PolarisLoggedOutDesktopWWWPostRootContentQuery) — yt-dlp 와 같은 방식.
+ * 임베드 페이지가 영상 주소를 비워 두는 음악 릴스도 여기서는 소리 포함 mp4 주소가 나온다.
+ *  ① 첫 화면으로 쿠키(csrftoken·mid)와 lsd 토큰 받기 → ② 게시물 접근 확인(get_ruling) → ③ /api/graphql
+ */
+async function reelFromPolaris(code: string): Promise<ReelResult | null> {
+  const ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36";
+  const nav: Record<string, string> = {
+    "sec-ch-ua": '"Chromium";v="152", "Not?A_Brand";v="24", "Google Chrome";v="152"',
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": '"Windows"',
+    "upgrade-insecure-requests": "1",
+    "user-agent": ua,
+    accept: "*/*",
+    "sec-fetch-site": "none",
+    "sec-fetch-mode": "navigate",
+    "sec-fetch-user": "?1",
+    "sec-fetch-dest": "document",
+    "accept-language": "ko-KR,ko;q=0.9,en-US;q=0.8",
+  };
+  const jar = new Map<string, string>();
+  const keep = (r: Response) => {
+    for (const c of r.headers.getSetCookie?.() ?? []) {
+      const kv = c.split(";")[0];
+      const i = kv.indexOf("=");
+      if (i > 0) jar.set(kv.slice(0, i).trim(), kv.slice(i + 1));
+    }
+  };
+  const cookie = () => [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
+  const api = { "X-IG-App-ID": IG_APP_ID, "X-ASBD-ID": "359341", "X-IG-WWW-Claim": "0", Origin: "https://www.instagram.com" };
+  const t = () => AbortSignal.timeout(15_000);
+
+  let r = await fetch("https://www.instagram.com/", { headers: nav, signal: t(), cache: "no-store" });
+  keep(r);
+  const html = await r.text();
+  let lsd = "";
+  try {
+    lsd = JSON.parse(html.match(/<script\b[^>]*\bid="__eqmc"[^>]*>(\{.*?\})<\/script>/)?.[1] ?? "{}").l ?? "";
+  } catch {}
+  lsd ||= html.match(/"LSD",\[\],\{"token":"([^"]+)"/)?.[1] ?? "";
+  const pk = shortcodeToPk(code);
+  r = await fetch(`https://www.instagram.com/api/v1/web/get_ruling_for_content/?content_type=MEDIA&target_id=${pk}`, {
+    headers: { ...nav, ...api, Cookie: cookie() },
+    signal: t(),
+    cache: "no-store",
+  });
+  keep(r);
+  await r.text().catch(() => "");
+  r = await fetch("https://www.instagram.com/api/graphql", {
+    method: "POST",
+    headers: {
+      ...nav,
+      ...api,
+      "Content-Type": "application/x-www-form-urlencoded",
+      "X-CSRFToken": jar.get("csrftoken") ?? "",
+      "X-FB-LSD": lsd,
+      "X-FB-Friendly-Name": "PolarisLoggedOutDesktopWWWPostRootContentQuery",
+      "X-Requested-With": "XMLHttpRequest",
+      Referer: `https://www.instagram.com/reel/${code}/`,
+      Cookie: cookie(),
+    },
+    body: new URLSearchParams({
+      lsd,
+      fb_api_caller_class: "RelayModern",
+      fb_api_req_friendly_name: "PolarisLoggedOutDesktopWWWPostRootContentQuery",
+      server_timestamps: "true",
+      variables: JSON.stringify({ media_id: pk }),
+      doc_id: process.env.IG_POLARIS_DOC_ID || "27130156389949648",
+    }),
+    signal: t(),
+    cache: "no-store",
+  });
+  if (!r.ok) return null;
+  const j = await r.json().catch(() => null);
+  const m = j?.data?.xig_polaris_media?.if_not_gated_logged_out;
+  const url: string | undefined = m?.video_versions?.[0]?.url;
+  if (!url) return null;
+  return { videoUrl: url, caption: m?.caption?.text ?? "", duration: m?.video_duration ?? null };
+}
+
+/**
+ * 릴스 영상 주소 — 로그인 없는 게시물 쿼리(음악 릴스도 됨) → 임베드 페이지 → GraphQL → 렌더링 프록시 순서로 찾는다.
  * 퍼가기를 막아 둔 릴스는 영상 주소가 비어 있어 못 가져온다 → 화면에서 영상 파일을 직접 올리게 안내.
  */
 export async function extractReel(input: string): Promise<ReelResult> {
   const code = parseShortcode(input);
   const tries: [string, () => Promise<ReelResult | null>][] = [
+    ["polaris", () => reelFromPolaris(code)],
     ["embed", async () => {
       const r = await rawGet(`https://www.instagram.com/p/${code}/embed/captioned/`, EMBED_HEADERS);
       return r.status === 200 ? reelFromHtml(r.body) : null;

@@ -1,4 +1,9 @@
-// 인기 영상(쇼핑 릴스) 수집기 — Aside 브라우저(인스타 로그인 상태)로 계정별 최근 릴스의 조회수·좋아요·댓글을 모은다.
+// 인기 영상(쇼핑 릴스) 수집기 — 출처 두 가지, scripts/reels/accounts.json 의 "source" 하나로 바꾼다.
+//   "timeto"    : 타임투 공유 순위판(정기 수집 + 수강생 관측) 목록을 그대로 받아 온다. Aside·인스타 로그인 필요 없음.
+//                 직원 코드는 이 맥의 ~/Desktop/타임투-직원-배포-2026-12-03/2. 직원 코드.txt 에서 실행할 때만 읽고
+//                 저장소·로그·GitHub·Vercel 어디에도 남기지 않는다 (TIMETO_CODE_FILE 로 경로 변경 가능).
+//   "instagram" : Aside 브라우저(인스타 로그인 상태)로 계정별 최근 릴스의 조회수·댓글을 직접 모은다.
+//                 매일 아침 aside-run.sh 가 인기 카드뉴스(사진 게시물) 수집 바로 뒤에 같은 Aside 로 이어서 돈다.
 //
 // 인기 카드뉴스 수집(scripts/hot/aside-collect.mjs)과 같은 방식: 이 맥에서 매일 아침 aside-run.sh 가 실행.
 // 인스타 내부 API(clips/user)를 로그인한 탭 안에서 불러 릴스 목록을 한 번에 받는다 (격자 마우스 올리기보다 빠르고 정확).
@@ -105,9 +110,73 @@ __out = out;
 `);
 }
 
-function loadAccounts() {
-  if (process.env.REELS_ACCOUNTS) return process.env.REELS_ACCOUNTS.split(",").map((s) => s.trim()).filter(Boolean);
-  return JSON.parse(fs.readFileSync(path.join(HERE, "accounts.json"), "utf8")).accounts;
+function loadConfig() {
+  const cfg = JSON.parse(fs.readFileSync(path.join(HERE, "accounts.json"), "utf8"));
+  const accounts = process.env.REELS_ACCOUNTS ? process.env.REELS_ACCOUNTS.split(",").map((s) => s.trim()).filter(Boolean) : cfg.accounts;
+  const source = (process.env.REELS_SOURCE || cfg.source || "timeto").toLowerCase();
+  return { accounts, source: source === "instagram" ? "instagram" : "timeto" };
+}
+
+// ── 출처 ① 타임투 공유 순위판 ─────────────────────────────────
+const TIMETO_API = process.env.TIMETO_API || "https://reels-tracker-sable.vercel.app/api/v1/tracker/overview";
+const TIMETO_CODE_FILE = process.env.TIMETO_CODE_FILE || path.join(HOME, "Desktop/타임투-직원-배포-2026-12-03/2. 직원 코드.txt");
+
+/** 직원 코드 — 파일에서 읽기만 하고 출력·저장하지 않는다 */
+function timetoCode() {
+  let txt = "";
+  try {
+    txt = fs.readFileSync(TIMETO_CODE_FILE, "utf8");
+  } catch {
+    throw new Error("타임투 코드 파일을 못 찾았어요 (TIMETO_CODE_FILE 경로 확인). 기존 데이터는 그대로 둠.");
+  }
+  const m = txt.match(/TIMETO-[A-Za-z0-9_-]+/);
+  if (!m) throw new Error("타임투 코드 파일에서 코드를 못 읽었어요. 기존 데이터는 그대로 둠.");
+  return m[0];
+}
+
+/** 순위판 전체(최근 90일) — 50개씩 nextOffset 이 없을 때까지 */
+async function fetchTimeto() {
+  const code = timetoCode();
+  const items = [];
+  let offset = 0;
+  for (let page = 0; page < 60 && offset != null; page++) {
+    let j = null;
+    for (let tryN = 0; tryN < 3 && !j; tryN++) {
+      try {
+        const res = await fetch(`${TIMETO_API}?limit=50&offset=${offset}&days=90`, {
+          headers: { "X-TTS-Code": code, Accept: "application/json" },
+          signal: AbortSignal.timeout(60_000),
+        });
+        if (res.status === 401 || res.status === 403) throw new Error(`타임투 서버가 코드를 거절했어요 (${res.status}). 기존 데이터는 그대로 둠.`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        j = await res.json();
+      } catch (e) {
+        if (/거절/.test(e.message)) throw e;
+        log(`  ⚠ offset ${offset} 다시 시도 (${tryN + 1}/3): ${String(e.message).slice(0, 80)}`);
+        await new Promise((r) => setTimeout(r, 3000));
+      }
+    }
+    if (!j) throw new Error(`타임투 순위판을 받다가 멈췄어요 (offset ${offset}). 기존 데이터는 그대로 둠.`);
+    items.push(...(j.items || []));
+    offset = j.page?.nextOffset ?? null;
+  }
+  return items;
+}
+
+function fromTimeto(it) {
+  return {
+    code: it.code,
+    account: String(it.username || "").toLowerCase(),
+    takenAt: it.takenAt ? Math.round(it.takenAt / 1000) : 0, // 초 단위로 (인스타 직접 수집과 같게)
+    views: it.views ?? null,
+    likes: it.likes ?? null,
+    comments: it.comments ?? 0,
+    dailyDelta: it.dailyDelta ?? null,
+    category: it.category || "",
+    duration: null,
+    caption: String(it.caption || "").slice(0, 400),
+    thumbUrl: it.thumbUrl || "",
+  };
 }
 
 function pullData() {
@@ -137,7 +206,7 @@ async function saveThumb(code, url, sharp) {
   const file = path.join(OUT, "thumbs", `${code}.webp`);
   if (fs.existsSync(file) || !url) return fs.existsSync(file);
   try {
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
     if (!res.ok) return false;
     const buf = Buffer.from(await res.arrayBuffer());
     if (sharp) await sharp(buf).resize(360).webp({ quality: 72 }).toFile(file);
@@ -149,8 +218,8 @@ async function saveThumb(code, url, sharp) {
 }
 
 async function main() {
-  const accounts = loadAccounts();
-  log(`인기 영상 수집 시작 — 계정 ${accounts.length}개`);
+  const { accounts, source } = loadConfig();
+  log(`인기 영상 수집 시작 — 출처 ${source === "timeto" ? "타임투 순위판" : `인스타 직접 (계정 ${accounts.length}개)`}`);
   pullData();
   const prevFile = path.join(OUT, "reels.json");
   const prev = fs.existsSync(prevFile) ? JSON.parse(fs.readFileSync(prevFile, "utf8")) : { reels: {} };
@@ -158,35 +227,50 @@ async function main() {
   const followers = {};
   let got = 0;
   let blocked = false;
-  for (let i = 0; i < accounts.length && !blocked; i += BATCH) {
-    const part = accounts.slice(i, i + BATCH);
-    let r = {};
-    try {
-      r = scrapeReels(part);
-    } catch (e) {
-      log(`⚠ ${part.join(",")} 실패: ${e.message.slice(0, 160)}`);
-      continue;
-    }
-    if (r.__blocked) {
-      log(`⛔ 인스타가 '사람인지 확인'을 요구해서 멈췄어요 (${r.__blocked}). Aside 에서 인스타를 열어 직접 확인해 주세요.`);
-      delete r.__blocked;
-      blocked = true;
-    }
-    for (const [u, d] of Object.entries(r)) {
-      if (d.followers != null) followers[u] = d.followers;
-      if (d.gone) for (const [c, x] of Object.entries(reels)) if (x.account === u) delete reels[c];
-      for (const it of d.items) {
-        const old = reels[it.code];
-        const hist = old?.hist || [];
-        if (it.views != null) hist.push([Date.now(), it.views]);
-        reels[it.code] = { ...it, videoUrl: it.videoUrl || old?.videoUrl || "", account: u, hist: hist.slice(-14), firstSeen: old?.firstSeen || Date.now() };
-        got++;
+  const put = (it) => {
+    if (!it.code || !/^[A-Za-z0-9_-]{5,40}$/.test(it.code)) return;
+    const old = reels[it.code];
+    const hist = old?.hist || [];
+    if (it.views != null) hist.push([Date.now(), it.views]);
+    reels[it.code] = { ...old, ...it, videoUrl: it.videoUrl || old?.videoUrl || "", hist: hist.slice(-14), firstSeen: old?.firstSeen || Date.now() };
+    got++;
+  };
+
+  if (source === "timeto") {
+    const items = await fetchTimeto();
+    log(`  타임투 순위판 ${items.length}개 받음`);
+    for (const it of items) put(fromTimeto(it));
+  } else {
+    for (let i = 0; i < accounts.length && !blocked; i += BATCH) {
+      const part = accounts.slice(i, i + BATCH);
+      let r = {};
+      try {
+        r = scrapeReels(part);
+      } catch (e) {
+        log(`⚠ ${part.join(",")} 실패: ${e.message.slice(0, 160)}`);
+        continue;
       }
-      log(`  @${u}: 릴스 ${d.items.length}개${d.gone ? " (없어진 계정)" : ""}${d.error ? " 오류 " + d.error : ""}`);
+      if (r.__blocked) {
+        log(`⛔ 인스타가 '사람인지 확인'을 요구해서 바로 멈췄어요. Aside 에서 인스타를 열어 직접 확인해 주세요.`);
+        delete r.__blocked;
+        blocked = true;
+      }
+      for (const [u, d] of Object.entries(r)) {
+        if (d.followers != null) followers[u] = d.followers;
+        if (d.gone) for (const [c, x] of Object.entries(reels)) if (x.account === u) delete reels[c];
+        for (const it of d.items) put({ ...it, account: u });
+        log(`  @${u}: 릴스 ${d.items.length}개${d.gone ? " (없어진 계정)" : ""}${d.error ? " 오류 " + d.error : ""}`);
+      }
     }
   }
-  if (!got) throw new Error("릴스를 하나도 못 받았어요 (인스타 로그인 확인). 기존 데이터는 그대로 둠.");
-  // 오래된 것 정리
+  if (!got) {
+    if (blocked) {
+      log("기존 데이터는 그대로 둠 (사람 확인 풀린 뒤 다음 수집부터 다시 모아요)");
+      return;
+    }
+    throw new Error("릴스를 하나도 못 받았어요. 기존 데이터는 그대로 둠.");
+  }
+  // 오래된 것 정리 (takenAt 은 초 단위)
   const cutoff = Date.now() / 1000 - KEEP_DAYS * 86400;
   for (const [c, x] of Object.entries(reels)) if (x.takenAt && x.takenAt < cutoff) delete reels[c];
 
@@ -195,12 +279,28 @@ async function main() {
     const p = process.env.SHARP_PATH || path.join(BASE, "sharp/node_modules/sharp/lib/index.js");
     sharp = (await import(p)).default;
   } catch {}
-  for (const [c, x] of Object.entries(reels)) {
-    x.thumb = await saveThumb(c, x.thumbUrl, sharp);
-    delete x.thumbUrl;
+  // 썸네일: 인스타 CDN 주소는 며칠 뒤 만료되므로 받을 수 있을 때 webp 로 저장해 둔다 (한 번 받은 건 다시 안 받음)
+  let newThumbs = 0;
+  const codes = Object.keys(reels);
+  for (let i = 0; i < codes.length; i += 8) {
+    await Promise.all(
+      codes.slice(i, i + 8).map(async (c) => {
+        const x = reels[c];
+        const had = fs.existsSync(path.join(OUT, "thumbs", `${c}.webp`));
+        x.thumb = await saveThumb(c, x.thumbUrl, sharp);
+        if (x.thumb && !had) newThumbs++;
+        delete x.thumbUrl;
+      }),
+    );
   }
-  fs.writeFileSync(prevFile, JSON.stringify({ updatedAt: new Date().toISOString(), accounts: accounts.map((a) => ({ name: a, followers: followers[a] ?? null })), reels }));
-  log(`릴스 ${Object.keys(reels).length}개 저장`);
+  // 목록에서 빠진 릴스의 썸네일 정리
+  for (const f of fs.readdirSync(path.join(OUT, "thumbs"))) if (!reels[f.replace(/\.webp$/, "")]) fs.rmSync(path.join(OUT, "thumbs", f));
+  const names = source === "timeto" ? [...new Set(Object.values(reels).map((x) => x.account).filter(Boolean))] : accounts;
+  fs.writeFileSync(
+    prevFile,
+    JSON.stringify({ updatedAt: new Date().toISOString(), source, accounts: names.map((a) => ({ name: a, followers: followers[a] ?? null })), reels }),
+  );
+  log(`릴스 ${codes.length}개 저장 (새 썸네일 ${newThumbs}개)`);
   if (PUSH) {
     pushData();
     log("✅ reels-data 브랜치에 올렸어요");

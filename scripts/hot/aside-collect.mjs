@@ -61,7 +61,8 @@ function scrapeProfile(account) {
   return repl(`
 await openTab("https://www.instagram.com/${account}/");
 await sleep(2000);
-const loginWall = await page.evaluate(() => !!document.querySelector('input[name="username"]') || /가입하기/.test(document.querySelector('[role="dialog"]')?.innerText || ""));
+const checkpoint = ["accounts/suspended", "/challenge", "auth_platform"].some((k) => page.url().includes(k));
+const loginWall = checkpoint || await page.evaluate(() => !!document.querySelector('input[name="username"]') || /가입하기/.test(document.querySelector('[role="dialog"]')?.innerText || ""));
 const gone = !loginWall && await page.evaluate(() => /이용할 수 없습니다|isn't available|Page isn't available|페이지를 사용할 수 없습니다/.test(document.title + " " + document.body.innerText.slice(0, 600)));
 const followers = await page.evaluate(() => ([...document.querySelectorAll("a, span, li")].map(e => (e.innerText || "").trim()).find(t => /^팔로워\\s/.test(t)) || ""));
 const done = new Map();
@@ -82,7 +83,7 @@ for (let k = 0; !loginWall && k < 60 && done.size < ${MAX_POSTS} && Date.now() -
   if (idle >= 3) break;
   await page.mouse.wheel(0, 1800); await sleep(900);
 }
-__out = { loginWall, gone, followers, posts: gone ? [] : [...done.entries()] };
+__out = { checkpoint, loginWall, gone, followers, posts: gone ? [] : [...done.entries()] };
 `);
 }
 
@@ -354,6 +355,11 @@ async function main() {
       continue;
     }
     if (db.accounts[account]?.goneSince) delete db.accounts[account].goneSince;
+    if (r.checkpoint) {
+      const e = new Error("인스타그램이 '사람인지 확인'을 요구해서 바로 멈췄어요 (기존 데이터는 그대로 둠). Aside 에서 인스타를 열어 직접 확인해 주세요.");
+      e.checkpoint = true;
+      throw e;
+    }
     if (r.loginWall) throw new Error("Aside 브라우저에 인스타그램 로그인이 풀렸어요. Aside에서 instagram.com 에 다시 로그인해 주세요.");
     if (r.followers) db.accounts[account] = { ...db.accounts[account], followers: parseCount(r.followers.replace(/^팔로워/, "")) };
     // 격자 숫자는 [좋아요, 댓글] 순서. 하나만 보이면(좋아요 숨김 또는 댓글 끔) 옆 아이콘 모양으로 구분한다
@@ -463,5 +469,6 @@ if (process.env.HOT_DEBUG_CODES) {
 
 main().catch((e) => {
   log("❌", e.message);
-  process.exit(1);
+  // 2 = 인스타 사람 확인 화면 → 다시 시도해도 소용없으니 aside-run.sh 가 재시도하지 않는다
+  process.exit(e.checkpoint ? 2 : 1);
 });
