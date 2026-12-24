@@ -266,6 +266,8 @@ export default function VideoApp() {
     const voice = opt.narration ? "wait" : "skip";
     // 소스 영상에 박힌 글자·워터마크 지우기 (설정, 기본 켬) — WebGPU 가 되는 브라우저에서만
     const doClean = !!fromSources && !again && opt.clean !== false && (await canClean());
+    // 주소 하나·직접 올린 영상('원본 영상 그대로 각색하기')도 원본 글자를 지운다 — 안 지우면 상단 카피가 원본 제목과 겹친다
+    const cleanOne = !fromSources && !again && opt.clean !== false && (await canClean());
     const multi = !!fromSources && fromSources.length > 1;
     const first: StepKey = doClean ? "clean" : multi ? "join" : "analyze";
     if (cont?.continued && fromSources) {
@@ -278,7 +280,7 @@ export default function VideoApp() {
         ? { fetch: "done", look: "skip", terms: "skip", search: "skip", download: "skip", clean: "skip", join: "skip", analyze: "done", script: "done", voice: opt.narration ? "run" : "skip", render: opt.narration ? "wait" : "run", finish: "wait" }
         : fromSources
           ? { fetch: "skip", look: "skip", terms: "skip", search: "skip", download: "skip", clean: doClean ? "run" : "skip", join: multi ? (first === "join" ? "run" : "wait") : "skip", analyze: first === "analyze" ? "run" : "wait", script: "wait", voice, render: "wait", finish: "wait" }
-          : { fetch: "run", look: "skip", terms: "skip", search: "skip", download: "skip", clean: "skip", join: "skip", analyze: "wait", script: "wait", voice, render: "wait", finish: "wait" },
+          : { fetch: "run", look: "skip", terms: "skip", search: "skip", download: "skip", clean: cleanOne ? "wait" : "skip", join: "skip", analyze: "wait", script: "wait", voice, render: "wait", finish: "wait" },
     );
     let at: StepKey = again ? (opt.narration ? "voice" : "render") : fromSources ? first : "fetch";
     const go = (k: StepKey) => {
@@ -321,6 +323,13 @@ export default function VideoApp() {
         } else {
           ({ src, caption } = await download(link, (f) => prog.tick("fetch", f)));
           prog.set("fetch", "done");
+        }
+        if (cleanOne) {
+          go("clean");
+          const r = await cleanVideo(src, 90, (f, note) => prog.tick("clean", f, note));
+          src = r.src;
+          console.info("[clean]", `${r.frames}프레임`, `${r.seconds.toFixed(1)}초`);
+          prog.set("clean", "done");
         }
 
         go("analyze");

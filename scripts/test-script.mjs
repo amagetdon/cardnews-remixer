@@ -30,6 +30,8 @@ test("걸러야 할 대본은 걸린다", () => {
   assert.ok(codes(["피부가 90% 좋아져요"]).includes("hype"));
   assert.ok(codes(["역대급 인생템이에요"]).includes("banned"));
   assert.ok(codes(["짧아요"]).includes("short"));
+  assert.ok(codes(["이거 꼭 보세요", "타일 틈새까지 신경 쓰인다면"]).includes("end"), "끊긴 마지막 줄");
+  assert.ok(!codes(["이거 꼭 보세요", "매일 쓰게 돼요"]).includes("end"));
   assert.ok(codes(["가".repeat(300)]).includes("long"));
   assert.ok(copiedRun("this shimmering eyeshadow is the best product ever made for everyone wow", "THIS SHIMMERING EYESHADOW IS THE BEST PRODUCT EVER MADE FOR EVERYONE"));
 });

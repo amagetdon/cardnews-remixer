@@ -55,6 +55,12 @@ const versionSchema = (maxChars: number) =>
   });
 type Version = z.infer<ReturnType<typeof versionSchema>>;
 
+/** 글자 범위·한 줄 길이 → 줄 수 범위 (한 줄에 띄어쓰기 빼고 약 0.7×maxChars 자) */
+export function lineCount(range: { min: number; max: number }, maxChars: number): { min: number; max: number } {
+  const per = Math.max(6, maxChars * 0.7);
+  return { min: Math.ceil(range.min / per), max: Math.max(Math.ceil(range.min / per) + 2, Math.ceil(range.max / (per * 0.8))) };
+}
+
 function instructions(x: Persona, range: { min: number; max: number }, maxChars: number, direction = ""): string {
   return [
     "당신은 한국 쿠팡파트너스 쇼핑 릴스 전문 대본 작가입니다. 조회수보다 '댓글로 링크 받기'가 목적인 전환형 쇼츠를 씁니다.",
@@ -64,7 +70,8 @@ function instructions(x: Persona, range: { min: number; max: number }, maxChars:
     `페르소나 「${x.name}」 — ${x.desc}`,
     `구성(이 순서 그대로): ${x.steps.map((s, i) => `${i + 1}) ${s}`).join(" → ")}`,
     `말투·지시: ${x.tone}`,
-    `길이: 댓글 안내를 뺀 대본 전체가 띄어쓰기 빼고 ${range.min}~${range.max}자. 한 줄은 ${maxChars}자 안팎.`,
+    `길이(가장 중요): 댓글 안내를 뺀 대본 전체가 띄어쓰기 빼고 ${range.min}~${range.max}자, lines 는 ${lineCount(range, maxChars).min}~${lineCount(range, maxChars).max}줄. 한 줄은 ${maxChars}자 안팎. 줄이 모자라면 구성 단계의 시연·장점 줄을 늘려 채우세요 (짧은 대본은 다시 쓰게 됩니다).`,
+    "마지막 줄(댓글 안내 바로 앞)은 '~요/~다/~죠'로 끝나는 완결된 문장. '~한다면', '~하고'처럼 이어지다 끊기면 안 됩니다.",
     "첫 줄 규칙: 첫 장면에서 바로 보이는 것(제품·변화)을 가리키며 궁금하게. 인사·자기소개·'오늘은' 금지. 뒤에 보여 줄 반전·결과를 첫 줄에서 미리 말하지 않기.",
     "좋은 대본: 짧은 줄, 말하듯 자연스러운 구어체, 한 줄에 한 가지 정보, 시연 줄은 화면 동작을 그대로 말로('꾹 누르면', '쭉 당기면').",
     `금지: ${PERSONA_COMMON} ${(x.banned ?? []).length ? `쓰면 안 되는 말: ${x.banned!.join(", ")}.` : ""} 원본 문장 그대로 옮기기, '여러분', 해시태그, 마지막 댓글 안내 줄(따로 붙임).`,
@@ -100,6 +107,12 @@ function toPlan(v: Version, x: Persona, i: WriteInput): VideoPlan {
 }
 
 /** 페르소나 하나로 쓰고 → 저장 전 검사 → 걸리면 이유를 붙여 한 번 다시 */
+/** 글자 수가 범위 아래로 모자란 정도 (0 = 충분, 1 = 텅 빔) */
+export function shortfall(p: VideoPlan, range: { min: number; max: number }): number {
+  const n = chars(p.lines.map((l) => l.text).join(""));
+  return n >= range.min ? 0 : (range.min - n) / range.min;
+}
+
 export async function writeVersion(x: Persona, i: WriteInput): Promise<VideoPlan> {
   const range = targetRange(x, i.duration, i.speed);
   const check = (p: VideoPlan) => checkScript(p.lines.map((l) => l.text), { persona: x, source: i.caption, cta: p.cta, range });
@@ -128,23 +141,28 @@ export async function writeVersion(x: Persona, i: WriteInput): Promise<VideoPlan
   let plan = toPlan(first, x, i);
   let issues = check(plan);
   let rewrote = false;
-  if (issues.length) {
+  const lc = lineCount(range, i.maxChars);
+  // 걸리면 이유를 붙여 다시 — 길이 문제는 한 번 더 (모델이 짧게 쓰는 경향)
+  for (let round = 0; round < 2 && issues.length && (round === 0 || issues.some((q) => q.code === "short" || q.code === "long")); round++) {
+    const n = chars(plan.lines.map((l) => l.text).join(""));
     const again = await parse<Version>(
       req([
         {
           type: "input_text",
-          text: `앞서 쓴 대본:\n${plan.lines.map((l) => l.text).join("\n")}\n\n이 대본은 검사에서 걸렸어요:\n${issues.map((q) => `- ${q.msg}`).join("\n")}\n\n문제를 모두 고쳐서 처음부터 다시 쓰세요. 잘된 줄은 살려도 됩니다.`,
+          text:
+            `앞서 쓴 대본(${n}자, ${plan.lines.length}줄):\n${plan.lines.map((l) => l.text).join("\n")}\n\n이 대본은 검사에서 걸렸어요:\n${issues.map((q) => `- ${q.msg}`).join("\n")}\n\n` +
+            `문제를 모두 고쳐서 처음부터 다시 쓰세요. 잘된 줄은 살려도 됩니다. 반드시 ${range.min}~${range.max}자, ${lc.min}~${lc.max}줄.`,
         },
       ]),
     ).catch(() => null);
-    if (again) {
-      const p2 = toPlan(again, x, i);
-      const i2 = check(p2);
-      if (i2.length <= issues.length) {
-        plan = p2;
-        issues = i2;
-        rewrote = true;
-      }
+    if (!again) break;
+    const p2 = toPlan(again, x, i);
+    const i2 = check(p2);
+    const bad = (q: typeof issues, p: VideoPlan) => q.length + shortfall(p, range);
+    if (bad(i2, p2) <= bad(issues, plan)) {
+      plan = p2;
+      issues = i2;
+      rewrote = true;
     }
   }
   return { ...plan, quality: { issues: issues.map((q) => q.msg), rewrote } };
@@ -198,9 +216,11 @@ export async function judgeVersions(plans: VideoPlan[], i: WriteInput, personas:
   }
   const scored = plans.map((p) => {
     const j = judged?.versions.find((v) => v.id === p.persona?.id);
-    if (!j) return { p, s: (p.quality?.issues.length ?? 0) * 0.5 };
     const per = personas.find((x) => x.id === p.persona?.id);
     const range = targetRange(per, i.duration, i.speed);
+    // 짧은 대본은 장면이 잘 맞아도 추천하지 않는다 (모자란 비율 × 10점)
+    const short = shortfall(p, range) * 10;
+    if (!j) return { p, s: (p.quality?.issues.length ?? 0) * 0.5 + short };
     const last = p.lines.length;
     const adjusted: number[] = [];
     let lines = p.lines.map((l, k) => {
@@ -223,7 +243,7 @@ export async function judgeVersions(plans: VideoPlan[], i: WriteInput, personas:
     lines = lines.map((l, k) => ({ ...l, start: k, end: k + 1 }));
     const kept = j.lines.filter((x) => !omitted.includes(x.n));
     const fit = { good: kept.filter((x) => x.fit === "good").length, weak: kept.filter((x) => x.fit === "weak").length, none: kept.filter((x) => x.fit === "none" && !adjusted.includes(x.n)).length };
-    const s = fit.none + fit.weak * 0.3 + (p.quality?.issues.length ?? 0) * 0.5 + (fitOf(1) === "none" ? 1 : 0);
+    const s = fit.none + fit.weak * 0.3 + (p.quality?.issues.length ?? 0) * 0.5 + (fitOf(1) === "none" ? 1 : 0) + shortfall({ ...p, lines }, range) * 10;
     return { p: { ...p, lines, quality: { ...(p.quality ?? { issues: [] }), fit, adjusted, omitted, score: Math.round(s * 10) / 10 } }, s };
   });
   return scored.sort((a, b) => a.s - b.s).map((x) => x.p);

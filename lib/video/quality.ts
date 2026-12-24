@@ -20,6 +20,8 @@ const HYPE = [
   /(?:살|체중)\s*\d+\s*(?:kg|키로|킬로)/,
   /평생\s*(?:보장|안\s*)/,
 ];
+/** 완결된 문장 끝 (해요체·합니다체·반말 끝) */
+const ENDING = /(?:요|다|죠|죠|네|까|자|래|지|야|어|아|음|함|임|세요|니다)$/;
 const WEAK_OPEN = /^(?:안녕하세요|오늘은|여러분|자\s|이번에|소개해|제가\s*소개)/;
 
 export const chars = (s: string) => s.replace(/\s/g, "").length;
@@ -81,6 +83,9 @@ export function checkScript(texts: string[], o: { persona?: Persona; source: str
   const first = texts[0] ?? "";
   if (WEAK_OPEN.test(first) || chars(first) < 6 || chars(first) > 24)
     out.push({ code: "hook", msg: `첫 줄 '${first}'이(가) 후킹이 아니에요. 인사·설명 없이 6~24자로, 화면에 바로 보이는 것을 가리키며 궁금하게 시작하세요` });
+  const last = texts[texts.length - 1] ?? "";
+  if (texts.length > 1 && !ENDING.test(last))
+    out.push({ code: "end", msg: `마지막 줄 '${last}'이(가) 문장이 끝나지 않았어요. '~요/~다/~죠'로 끝나는 완결된 문장으로 마무리하세요` });
   if (!o.cta.trim()) out.push({ code: "cta", msg: "댓글 안내가 없어요" });
   return out;
 }
