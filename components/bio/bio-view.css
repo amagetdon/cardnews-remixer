@@ -1,0 +1,132 @@
+/* '내 페이지' 공개 화면 (편집 미리보기와 같은 모양) — 폰 화면 기준 */
+
+.bio-root {
+  min-height: 100%;
+  background: var(--b-bg);
+  color: var(--b-text);
+  font-family: var(--b-font);
+  letter-spacing: -0.01em;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.bio-inner {
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 20px 18px 36px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.bio-disclosure {
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 0.72rem;
+  line-height: 1.5;
+  color: var(--b-sub);
+  background: var(--b-faint);
+  border-radius: 10px;
+  text-align: center;
+  font-family: var(--font-pretendard), -apple-system, sans-serif;
+}
+
+/* 프로필 */
+.bio-profile { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding-top: 8px; }
+.bio-avatar { width: 92px; height: 92px; border-radius: 50%; object-fit: cover; background: var(--b-faint); flex: none; }
+.bio-avatar-empty { display: grid; place-items: center; font-size: 2.2rem; font-weight: 800; color: var(--b-sub); }
+.bio-name { margin: 0; font-size: 1.32rem; font-weight: 800; line-height: 1.3; color: var(--b-text); letter-spacing: -0.02em; }
+.bio-bio { margin: 4px 0 0; font-size: 0.92rem; line-height: 1.55; color: var(--b-sub); white-space: pre-line; }
+
+.layout-left .bio-profile { flex-direction: row; text-align: left; align-items: center; gap: 14px; }
+.layout-left .bio-avatar { width: 76px; height: 76px; }
+
+/* 큰 사진: 광고 문구는 그대로 맨 위, 그 아래 넓은 사진 */
+.layout-cover .bio-avatar { width: 100%; height: auto; aspect-ratio: 4 / 3; border-radius: 24px; }
+.layout-cover .bio-avatar-empty { font-size: 3rem; }
+
+/* 블록 */
+.bio-blocks { display: flex; flex-direction: column; gap: 12px; }
+
+.bio-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 10px 18px;
+  background: var(--b-btn);
+  color: var(--b-btn-text);
+  border: 2px solid var(--b-btn-border);
+  border-radius: var(--b-radius);
+  box-shadow: var(--b-btn-shadow);
+  text-decoration: none;
+  font-weight: 700;
+  font-size: 1rem;
+  line-height: 1.35;
+  text-align: center;
+  transition: transform 0.12s ease;
+}
+.bio-link:active { transform: scale(0.98); }
+.bio-link.has-thumb { justify-content: flex-start; padding-left: 8px; text-align: left; }
+.bio-link-thumb { width: 42px; height: 42px; border-radius: calc(var(--b-radius) * 0.6); object-fit: cover; flex: none; }
+.bio-link.has-thumb .bio-link-title { flex: 1; text-align: center; padding-right: 42px; }
+
+.bio-header { margin: 10px 0 0; font-size: 1.05rem; font-weight: 800; text-align: center; color: var(--b-text); }
+.bio-text { margin: 0; font-size: 0.94rem; line-height: 1.6; color: var(--b-sub); white-space: pre-line; }
+.bio-text.align-center { text-align: center; }
+.bio-divider { border: 0; margin: 4px 0; }
+.bio-divider.line { border-top: 1px solid var(--b-faint); }
+.bio-divider.dots { height: 6px; background: radial-gradient(circle, var(--b-sub) 1.5px, transparent 2px) center / 16px 6px repeat-x; opacity: 0.6; }
+.bio-divider.space { height: 14px; }
+
+/* 상품 */
+.bio-products.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.bio-products.list { display: flex; flex-direction: column; gap: 10px; }
+.bio-product {
+  display: flex;
+  flex-direction: column;
+  background: #ffffff;
+  color: #11161f;
+  border-radius: min(var(--b-radius), 16px);
+  overflow: hidden;
+  text-decoration: none;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  font-family: var(--font-pretendard), -apple-system, sans-serif;
+}
+.bio-products.list .bio-product { flex-direction: row; align-items: stretch; }
+.bio-product-img { position: relative; aspect-ratio: 1; background: #f3f4f6; display: grid; place-items: center; font-size: 2rem; }
+.bio-products.list .bio-product-img { width: 108px; flex: none; }
+.bio-product-img img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.bio-badge { position: absolute; left: 6px; top: 6px; z-index: 1; color: #fff; font-size: 0.66rem; font-weight: 800; padding: 2px 7px; border-radius: 99px; }
+.bio-product-body { display: flex; flex-direction: column; gap: 3px; padding: 10px 11px 12px; flex: 1; min-width: 0; }
+.bio-product-name { font-size: 0.86rem; font-weight: 700; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.bio-product-desc { font-size: 0.74rem; color: #6b7382; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.bio-product-price { font-size: 0.95rem; font-weight: 800; color: #11161f; }
+.bio-product-go {
+  margin-top: auto;
+  align-self: stretch;
+  text-align: center;
+  font-size: 0.78rem;
+  font-weight: 800;
+  padding: 7px 0;
+  border-radius: 8px;
+  background: var(--b-accent);
+  color: var(--b-accent-text);
+}
+.bio-products.list .bio-product-go { align-self: flex-start; padding: 5px 12px; }
+
+.bio-empty { text-align: center; color: var(--b-sub); font-size: 0.9rem; padding: 30px 0; margin: 0; }
+
+.bio-footer { text-align: center; padding-top: 12px; }
+.bio-footer a { font-size: 0.72rem; color: var(--b-sub); text-decoration: none; font-family: var(--font-pretendard), sans-serif; }
+
+/* 공개 페이지는 사이트 머리줄(로고·메뉴) 없이 화면 전체를 쓴다 */
+body:has(.bio-public) .site-header { display: none; }
+body:has(.bio-public) { background: #000; }
+.bio-public { min-height: 100dvh; }
+.bio-public > .bio-root { min-height: 100dvh; }
+@media (min-width: 600px) {
+  /* PC에서도 폰처럼 가운데 한 줄로 */
+  .bio-public .bio-inner { padding-top: 40px; }
+}

@@ -16,12 +16,13 @@ const VIDEO_TABS = [
 ];
 // 자동 DM 쪽 탭
 const AUTODM_TABS = [{ href: "/autodm", label: "자동 DM" }];
-/** 돈작가 스튜디오 — 맨 위 큰 갈래: 사진 만들기 / 영상 만들기 / 자동 DM
+/** 돈작가 스튜디오 — 맨 위 큰 갈래: 사진 만들기 / 영상 만들기 / 자동 DM / 내 페이지(링크 모음)
  *  자동 DM 은 관리자 화면에서 켠 경우에만 보인다 (/api/autodm/visible) */
 const MODES = [
   { key: "photo", href: "/", label: "사진 만들기" },
   { key: "video", href: "/video", label: "영상 만들기" },
   { key: "autodm", href: "/autodm", label: "자동 DM" },
+  { key: "bio", href: "/bio", label: "내 페이지" },
 ] as const;
 type Mode = (typeof MODES)[number]["key"];
 
@@ -29,6 +30,7 @@ type Mode = (typeof MODES)[number]["key"];
 function modeOf(path: string): Mode | null {
   if (path.startsWith("/video")) return "video";
   if (path.startsWith("/autodm")) return "autodm";
+  if (path === "/bio" || path.startsWith("/bio/")) return "bio";
   if (path === "/" || path.startsWith("/hot") || path.startsWith("/templates")) return "photo";
   return null;
 }
