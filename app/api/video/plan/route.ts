@@ -7,7 +7,7 @@ import { requireVideo, videoFail } from "@/lib/video/access";
 export const runtime = "nodejs";
 export const maxDuration = 120;
 
-type Body = { frames?: { t: number; dataUrl: string }[]; caption?: string; keyword?: string; duration?: number; slots?: { start: number; end: number; y: number }[] };
+type Body = { frames?: { t: number; dataUrl: string }[]; caption?: string; keyword?: string; duration?: number; slots?: { start: number; end: number; y: number }[]; maxChars?: number };
 
 /** 장면 캡처 + 캡션 → 상단 제목 + 내레이션(자막) + 캡션 */
 export async function POST(req: Request) {
@@ -23,6 +23,7 @@ export async function POST(req: Request) {
         caption: (b.caption ?? "").slice(0, 3000),
         keyword: (b.keyword ?? "").trim().slice(0, 20),
         duration: Math.max(1, Number(b.duration) || 10),
+        maxChars: Number(b.maxChars) || undefined,
         slots: (b.slots ?? []).slice(0, 20).map((x) => ({ start: Number(x.start) || 0, end: Number(x.end) || 0, y: Number(x.y) || 0 })),
       }),
     );

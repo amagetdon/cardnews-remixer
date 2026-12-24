@@ -1,4 +1,5 @@
 import { fontStack } from "@/lib/webfonts";
+import { layoutLines, type Measure } from "./oneline";
 
 /**
  * 영상(릴스) 디자인 템플릿 — 상단 카피·자막·댓글 안내·워터마크의 모양과 자리.
@@ -14,8 +15,13 @@ export const SAFE = { top: 0.14, bottom: 0.2, right: 0.12, left: 0.04 };
 /** 글자가 놓일 수 있는 가로 범위 (왼쪽 여백 4% ~ 오른쪽 버튼 줄 전까지) */
 const X0 = VW * SAFE.left;
 const X1 = VW * (1 - SAFE.right);
-export const TEXT_CX = (X0 + X1) / 2;
-export const TEXT_MAX_W = X1 - X0 - 40;
+/**
+ * 가로 가운데 = 화면 가운데(폰에서 보이는 그대로 가운데). 넓이는 오른쪽 버튼 줄에 닿지 않게
+ * 가운데에서 오른쪽 안전선까지 거리의 두 배로 묶는다 → 양쪽 여백이 같아 왼쪽으로 쏠려 보이지 않는다.
+ * (안전 영역 가운데(0.46W)에 두면 같은 넓이인데도 화면에서 왼쪽으로 치우쳐 보여서 이 방식을 씀)
+ */
+export const TEXT_CX = VW / 2;
+export const TEXT_MAX_W = Math.round(2 * (X1 - VW / 2) - 40);
 const Y0 = VH * SAFE.top;
 const Y1 = VH * (1 - SAFE.bottom);
 
@@ -42,6 +48,15 @@ export type WatermarkStyle = {
   x: "left" | "center";
   y: number;
 };
+/** [광고] 표시 — 켜고 끄기·문구·크기·가로 자리 (세로는 안전 영역 맨 위) */
+export type AdStyle = { on: boolean; text: string; size: number; x: "left" | "center" };
+export const DEFAULT_AD: AdStyle = { on: true, text: "광고", size: 28, x: "left" };
+export const AD_TEXTS = ["광고", "유료광고", "협찬"];
+/** 캡션 첫 줄 광고 문구 */
+export const AD_CAPTION = "[광고] 쿠팡 파트너스 활동으로 수수료를 받을 수 있어요";
+export const AD_OFF_NOTICE =
+  "영상에 광고 표시를 끄면 캡션 첫 줄에 '광고' 문구나 인스타 '유료 파트너십' 표시를 꼭 넣어 주세요 (쿠팡파트너스 등 추천 링크는 광고 표시 의무)";
+
 export type VideoTemplate = {
   id: string;
   name: string;
@@ -126,6 +141,27 @@ const KEY = "video.templates.v1";
 const ACTIVE = "video.template.active";
 const WM_TEXT = "video.watermark.text";
 const WM_LOGO = "video.watermark.logo";
+const AD_KEY = "video.ad.v1";
+
+export function loadAd(): AdStyle {
+  try {
+    const a = JSON.parse(localStorage.getItem(AD_KEY) || "null");
+    if (!a) return DEFAULT_AD;
+    return { on: a.on !== false, text: AD_TEXTS.includes(a.text) ? a.text : DEFAULT_AD.text, size: Math.min(40, Math.max(22, Number(a.size) || 28)), x: a.x === "center" ? "center" : "left" };
+  } catch {
+    return DEFAULT_AD;
+  }
+}
+export function saveAd(a: AdStyle) {
+  try {
+    localStorage.setItem(AD_KEY, JSON.stringify(a));
+  } catch {}
+}
+/** 캡션 첫 줄에 광고 문구가 없으면 붙인다 (이미 있으면 그대로) */
+export function withAdCaption(caption: string): string {
+  if (/^\s*[\[(【]?\s*(광고|유료\s*광고|협찬|AD\b)/i.test(caption) || caption.includes(AD_CAPTION)) return caption;
+  return `${AD_CAPTION}\n\n${caption}`.trim();
+}
 
 export function loadUserVideoTemplates(): VideoTemplate[] {
   try {
@@ -196,7 +232,7 @@ export function clampTemplate(t: VideoTemplate): VideoTemplate {
     const size = c(s.size, SIZE_RANGE[k][0], SIZE_RANGE[k][1]);
     const block = blockHeight(2, { ...s, size });
     // 상단 카피 y = 위쪽, 자막·안내 y = 아래쪽
-    const y = k === "hook" ? c(s.y, SAFE.top + 0.03, (Y1 - block) / VH) : c(s.y, (Y0 + block) / VH, 1 - SAFE.bottom - 0.005);
+    const y = k === "hook" ? c(s.y, SAFE.top + 0.034, (Y1 - block) / VH) : c(s.y, (Y0 + block) / VH, 1 - SAFE.bottom - 0.005);
     return { ...s, size, y };
   };
   const wsize = c(t.wm.size, SIZE_RANGE.wm[0], SIZE_RANGE.wm[1]);
@@ -221,23 +257,20 @@ export function fontOf(s: { font: string; weight?: number; size: number }) {
   return `${s.weight ?? 400} ${s.size}px ${fontStack(s.font)}`;
 }
 
-/** 어절 단위 줄바꿈 — 최대 2줄, 넘치면 둘째 줄 끝을 … 로 (글자는 절대 줄이지 않는다) */
-export function wrap2(ctx: CanvasRenderingContext2D, text: string, maxW: number): string[] {
-  const words = text.split(/\s+/).filter(Boolean);
-  const lines: string[] = [];
-  let cur = "";
-  for (const w of words) {
-    const t = cur ? `${cur} ${w}` : w;
-    if (ctx.measureText(t).width > maxW && cur) {
-      lines.push(cur);
-      cur = w;
-    } else cur = t;
-  }
-  if (cur) lines.push(cur);
-  if (lines.length <= 2) return lines;
-  let second = lines.slice(1).join(" ");
-  while (second.length > 1 && ctx.measureText(second + "…").width > maxW) second = second.slice(0, -1);
-  return [lines[0], second.trimEnd() + "…"];
+
+/** 이 스타일로 한 줄에 쓸 수 있는 넓이 (상자 모드는 안쪽 여백 빼고) */
+export const lineMaxW = (s: TextStyle) => TEXT_MAX_W - padX(s) * 2;
+
+
+/** 브라우저에서 이 스타일 글꼴로 넓이 재기 */
+let measureC: HTMLCanvasElement | null = null;
+export function measurerFor(s: TextStyle): Measure {
+  measureC ??= document.createElement("canvas");
+  const ctx = measureC.getContext("2d")!;
+  return (t) => {
+    ctx.font = fontOf(s);
+    return ctx.measureText(t).width;
+  };
 }
 
 /**
@@ -245,7 +278,7 @@ export function wrap2(ctx: CanvasRenderingContext2D, text: string, maxW: number)
  */
 export function drawStyledText(ctx: CanvasRenderingContext2D, text: string | string[], s: TextStyle, anchor: "top" | "bottom") {
   ctx.font = fontOf(s);
-  const lines = (Array.isArray(text) ? text : [text]).filter((x) => x && x.trim()).flatMap((x) => wrap2(ctx, x, TEXT_MAX_W - padX(s) * 2)).slice(0, 2);
+  const lines = layoutLines((t) => ctx.measureText(t).width, text, lineMaxW(s), anchor);
   if (!lines.length) return;
   const lh = lineH(s);
   const total = blockHeight(lines.length, s);
@@ -313,20 +346,22 @@ export function drawWatermark(ctx: CanvasRenderingContext2D, wm: WatermarkStyle,
 }
 
 /** [광고] 표시 — 안전 영역 안 왼쪽 위 (상단 카피 바로 위) */
-export function drawAdBadge(ctx: CanvasRenderingContext2D) {
+export function drawAdBadge(ctx: CanvasRenderingContext2D, a: AdStyle = DEFAULT_AD) {
+  if (!a.on) return;
   ctx.save();
-  ctx.font = `700 28px ${fontStack("pretendard")}`;
-  const w = ctx.measureText("광고").width + 26;
-  const x = X0 + 8;
+  ctx.font = `700 ${a.size}px ${fontStack("pretendard")}`;
+  const w = ctx.measureText(a.text).width + a.size * 0.9;
+  const h = Math.round(a.size * 1.45);
+  const x = a.x === "center" ? TEXT_CX - w / 2 : X0 + 8;
   const y = Y0 + 4;
   ctx.fillStyle = "rgba(0,0,0,0.5)";
   ctx.beginPath();
-  ctx.roundRect(x, y, w, 40, 10);
+  ctx.roundRect(x, y, w, h, Math.round(a.size * 0.35));
   ctx.fill();
   ctx.fillStyle = "#fff";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText("광고", x + w / 2, y + 21);
+  ctx.fillText(a.text, x + w / 2, y + h / 2 + 1);
   ctx.restore();
 }
 

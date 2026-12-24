@@ -1,6 +1,6 @@
 "use client";
 
-import { DEFAULT_VIDEO_TEMPLATE, drawAdBadge, drawStyledText, drawWatermark, type VideoTemplate } from "@/lib/video/style";
+import { DEFAULT_VIDEO_TEMPLATE, drawAdBadge, drawStyledText, drawWatermark, type AdStyle, type VideoTemplate } from "@/lib/video/style";
 import { detectText, type Sample, type TextBox } from "./detect";
 
 /**
@@ -23,6 +23,8 @@ export type Overlay = {
   /** 워터마크 글(@아이디)·로고 */
   wmText?: string;
   wmLogo?: HTMLImageElement | null;
+  /** [광고] 표시 모양 (켜고 끄기는 ad) */
+  adStyle?: AdStyle;
 };
 
 export const W = 1080;
@@ -177,7 +179,7 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, o: Overlay, t: number
   // 디자인 템플릿대로 — 한 영상 안에서는 글자 크기·자리가 늘 같다 (인스타 화면에 가리는 곳은 피해서)
   const tpl = o.tpl ?? DEFAULT_VIDEO_TEMPLATE;
   if (o.hook.some(Boolean)) drawStyledText(ctx, o.hook.filter(Boolean), tpl.hook, "top");
-  if (o.ad) drawAdBadge(ctx);
+  if (o.ad) drawAdBadge(ctx, o.adStyle ? { ...o.adStyle, on: true } : undefined);
   const ctaOn = duration > 0 && t >= duration - CTA_SECONDS;
   if (ctaOn) drawStyledText(ctx, o.cta, tpl.cta, "bottom");
   else {
