@@ -1,0 +1,357 @@
+import { fontStack } from "@/lib/webfonts";
+
+/**
+ * 영상(릴스) 디자인 템플릿 — 상단 카피·자막·댓글 안내·워터마크의 모양과 자리.
+ *
+ * 모든 글자는 인스타 릴스 화면에서 가려지지 않는 '안전 영역' 안에만 놓인다.
+ *  - 위 14%: 프로필·오디오 표시   - 아래 20%: 캡션·버튼   - 오른쪽 12%: 좋아요·댓글·공유 버튼
+ * 한 영상 안에서는 글자 크기·줄 간격·자리가 바뀌지 않는다 (긴 줄은 글자를 줄이지 않고 두 줄로).
+ */
+
+export const VW = 1080;
+export const VH = 1920;
+export const SAFE = { top: 0.14, bottom: 0.2, right: 0.12, left: 0.04 };
+/** 글자가 놓일 수 있는 가로 범위 (왼쪽 여백 4% ~ 오른쪽 버튼 줄 전까지) */
+const X0 = VW * SAFE.left;
+const X1 = VW * (1 - SAFE.right);
+export const TEXT_CX = (X0 + X1) / 2;
+export const TEXT_MAX_W = X1 - X0 - 40;
+const Y0 = VH * SAFE.top;
+const Y1 = VH * (1 - SAFE.bottom);
+
+export type TextMode = "outline" | "box" | "shadow";
+export type TextStyle = {
+  font: string;
+  weight: number;
+  size: number;
+  color: string;
+  /** 두 번째 줄 강조색 (상단 카피) */
+  accent?: string;
+  mode: TextMode;
+  /** box 모드 배경 / outline 모드 테두리 색 */
+  bg: string;
+  /** 자리 (화면 높이 비율). 상단 카피는 글 덩어리의 위쪽, 자막·댓글 안내는 아래쪽 기준 */
+  y: number;
+};
+export type WatermarkStyle = {
+  on: boolean;
+  font: string;
+  size: number;
+  color: string;
+  opacity: number;
+  x: "left" | "center";
+  y: number;
+};
+export type VideoTemplate = {
+  id: string;
+  name: string;
+  builtin?: boolean;
+  hook: TextStyle;
+  sub: TextStyle;
+  cta: TextStyle;
+  wm: WatermarkStyle;
+};
+
+const WM: WatermarkStyle = { on: true, font: "pretendard", size: 30, color: "#ffffff", opacity: 0.6, x: "center", y: 0.775 };
+
+export const VIDEO_TEMPLATES: VideoTemplate[] = [
+  {
+    id: "v-clean",
+    name: "클린 화이트",
+    builtin: true,
+    hook: { font: "pretendard", weight: 800, size: 64, color: "#ffffff", accent: "#FFE14D", mode: "outline", bg: "#000000", y: 0.178 },
+    sub: { font: "pretendard", weight: 800, size: 50, color: "#ffffff", mode: "outline", bg: "#000000", y: 0.74 },
+    cta: { font: "pretendard", weight: 800, size: 54, color: "#FFE14D", mode: "outline", bg: "#000000", y: 0.74 },
+    wm: WM,
+  },
+  {
+    id: "v-blackbox",
+    name: "블랙 박스",
+    builtin: true,
+    hook: { font: "pretendard", weight: 800, size: 58, color: "#ffffff", accent: "#7CF7C8", mode: "box", bg: "rgba(0,0,0,0.78)", y: 0.178 },
+    sub: { font: "pretendard", weight: 700, size: 46, color: "#ffffff", mode: "box", bg: "rgba(0,0,0,0.7)", y: 0.74 },
+    cta: { font: "pretendard", weight: 800, size: 50, color: "#111111", mode: "box", bg: "#7CF7C8", y: 0.74 },
+    wm: { ...WM, opacity: 0.55 },
+  },
+  {
+    id: "v-yellow",
+    name: "노랑 하이라이트",
+    builtin: true,
+    hook: { font: "gmarket", weight: 400, size: 60, color: "#111111", accent: "#111111", mode: "box", bg: "#FFE14D", y: 0.178 },
+    sub: { font: "pretendard", weight: 800, size: 50, color: "#ffffff", mode: "outline", bg: "#000000", y: 0.74 },
+    cta: { font: "gmarket", weight: 400, size: 52, color: "#111111", mode: "box", bg: "#FFE14D", y: 0.74 },
+    wm: { ...WM, font: "gmarket" },
+  },
+  {
+    id: "v-jua",
+    name: "둥근 귀염",
+    builtin: true,
+    hook: { font: "jua", weight: 400, size: 70, color: "#ffffff", accent: "#FF8FB8", mode: "outline", bg: "#3a1e2b", y: 0.178 },
+    sub: { font: "jua", weight: 400, size: 54, color: "#ffffff", mode: "outline", bg: "#3a1e2b", y: 0.74 },
+    cta: { font: "jua", weight: 400, size: 58, color: "#FF8FB8", mode: "outline", bg: "#3a1e2b", y: 0.74 },
+    wm: { ...WM, font: "jua", size: 32 },
+  },
+  {
+    id: "v-news",
+    name: "뉴스 자막",
+    builtin: true,
+    hook: { font: "pretendard", weight: 900, size: 58, color: "#ffffff", accent: "#ffffff", mode: "box", bg: "#E0262B", y: 0.178 },
+    sub: { font: "pretendard", weight: 700, size: 46, color: "#ffffff", mode: "box", bg: "rgba(10,20,40,0.82)", y: 0.74 },
+    cta: { font: "pretendard", weight: 800, size: 50, color: "#ffffff", mode: "box", bg: "#E0262B", y: 0.74 },
+    wm: { ...WM, x: "left", opacity: 0.7 },
+  },
+  {
+    id: "v-shadow",
+    name: "미니멀 그림자",
+    builtin: true,
+    hook: { font: "pretendard", weight: 700, size: 56, color: "#ffffff", accent: "#ffffff", mode: "shadow", bg: "#000000", y: 0.178 },
+    sub: { font: "pretendard", weight: 600, size: 44, color: "#ffffff", mode: "shadow", bg: "#000000", y: 0.74 },
+    cta: { font: "pretendard", weight: 800, size: 48, color: "#ffffff", mode: "shadow", bg: "#000000", y: 0.74 },
+    wm: { ...WM, size: 26, opacity: 0.5 },
+  },
+  {
+    id: "v-dohyeon",
+    name: "굵은 간판",
+    builtin: true,
+    hook: { font: "dohyeon", weight: 400, size: 72, color: "#ffffff", accent: "#D6FF3A", mode: "outline", bg: "#000000", y: 0.178 },
+    sub: { font: "dohyeon", weight: 400, size: 52, color: "#ffffff", mode: "outline", bg: "#000000", y: 0.74 },
+    cta: { font: "dohyeon", weight: 400, size: 56, color: "#D6FF3A", mode: "outline", bg: "#000000", y: 0.74 },
+    wm: { ...WM, font: "dohyeon" },
+  },
+];
+
+export const DEFAULT_VIDEO_TEMPLATE = VIDEO_TEMPLATES[0];
+
+const KEY = "video.templates.v1";
+const ACTIVE = "video.template.active";
+const WM_TEXT = "video.watermark.text";
+const WM_LOGO = "video.watermark.logo";
+
+export function loadUserVideoTemplates(): VideoTemplate[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(KEY) || "[]");
+    return Array.isArray(list) ? list.filter((t) => t && t.id && t.hook && t.sub && t.cta && t.wm).map(clampTemplate) : [];
+  } catch {
+    return [];
+  }
+}
+export function saveUserVideoTemplates(list: VideoTemplate[]) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(list.filter((t) => !t.builtin)));
+  } catch {}
+}
+export function allVideoTemplates(): VideoTemplate[] {
+  return [...VIDEO_TEMPLATES, ...loadUserVideoTemplates()];
+}
+export function loadActiveVideoTemplate(): VideoTemplate {
+  try {
+    const id = localStorage.getItem(ACTIVE);
+    return allVideoTemplates().find((t) => t.id === id) ?? DEFAULT_VIDEO_TEMPLATE;
+  } catch {
+    return DEFAULT_VIDEO_TEMPLATE;
+  }
+}
+export function saveActiveVideoTemplate(id: string) {
+  try {
+    localStorage.setItem(ACTIVE, id);
+  } catch {}
+}
+export function loadWatermark(): { text: string; logo: string } {
+  try {
+    return { text: localStorage.getItem(WM_TEXT) ?? "", logo: localStorage.getItem(WM_LOGO) ?? "" };
+  } catch {
+    return { text: "", logo: "" };
+  }
+}
+export function saveWatermark(w: { text?: string; logo?: string }) {
+  try {
+    if (w.text !== undefined) localStorage.setItem(WM_TEXT, w.text);
+    if (w.logo !== undefined) (w.logo ? localStorage.setItem(WM_LOGO, w.logo) : localStorage.removeItem(WM_LOGO));
+  } catch {}
+}
+/** 워터마크 글이 비어 있으면 내 페이지 아이디(@handle)로 채운다 (한 번만) */
+export async function prefillWatermark(): Promise<string> {
+  const cur = loadWatermark().text;
+  if (cur) return cur;
+  try {
+    const r = await fetch("/api/bio");
+    if (!r.ok) return "";
+    const j = (await r.json()) as { page?: { handle?: string } | null };
+    const h = j.page?.handle?.trim();
+    if (!h) return "";
+    saveWatermark({ text: `@${h}` });
+    return `@${h}`;
+  } catch {
+    return "";
+  }
+}
+
+/** 크기 범위 */
+export const SIZE_RANGE = { hook: [40, 88], sub: [34, 68], cta: [36, 72], wm: [20, 48] } as const;
+
+/** 자리·크기를 안전 영역 안으로 */
+export function clampTemplate(t: VideoTemplate): VideoTemplate {
+  const c = (v: number, a: number, b: number) => Math.min(b, Math.max(a, Number.isFinite(v) ? v : a));
+  const fix = (s: TextStyle, k: "hook" | "sub" | "cta"): TextStyle => {
+    const size = c(s.size, SIZE_RANGE[k][0], SIZE_RANGE[k][1]);
+    const block = blockHeight(2, { ...s, size });
+    // 상단 카피 y = 위쪽, 자막·안내 y = 아래쪽
+    const y = k === "hook" ? c(s.y, SAFE.top + 0.03, (Y1 - block) / VH) : c(s.y, (Y0 + block) / VH, 1 - SAFE.bottom - 0.005);
+    return { ...s, size, y };
+  };
+  const wsize = c(t.wm.size, SIZE_RANGE.wm[0], SIZE_RANGE.wm[1]);
+  return {
+    ...t,
+    hook: fix(t.hook, "hook"),
+    sub: fix(t.sub, "sub"),
+    cta: fix(t.cta, "cta"),
+    wm: { ...t.wm, size: wsize, opacity: c(t.wm.opacity, 0.15, 1), y: c(t.wm.y, SAFE.top + (wsize * 0.8) / VH, 1 - SAFE.bottom - (wsize * 0.8) / VH) },
+  };
+}
+
+const padX = (s: TextStyle) => (s.mode === "box" ? Math.round(s.size * 0.42) : 0);
+const padY = (s: TextStyle) => (s.mode === "box" ? Math.round(s.size * 0.2) : 0);
+const lineH = (s: TextStyle) => Math.round(s.size * (s.mode === "box" ? 1.32 : 1.24));
+/** 줄 수에 따른 글 덩어리 높이 (px) */
+export function blockHeight(n: number, s: TextStyle) {
+  return n * lineH(s) + (s.mode === "box" ? padY(s) * 2 : 0);
+}
+
+export function fontOf(s: { font: string; weight?: number; size: number }) {
+  return `${s.weight ?? 400} ${s.size}px ${fontStack(s.font)}`;
+}
+
+/** 어절 단위 줄바꿈 — 최대 2줄, 넘치면 둘째 줄 끝을 … 로 (글자는 절대 줄이지 않는다) */
+export function wrap2(ctx: CanvasRenderingContext2D, text: string, maxW: number): string[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let cur = "";
+  for (const w of words) {
+    const t = cur ? `${cur} ${w}` : w;
+    if (ctx.measureText(t).width > maxW && cur) {
+      lines.push(cur);
+      cur = w;
+    } else cur = t;
+  }
+  if (cur) lines.push(cur);
+  if (lines.length <= 2) return lines;
+  let second = lines.slice(1).join(" ");
+  while (second.length > 1 && ctx.measureText(second + "…").width > maxW) second = second.slice(0, -1);
+  return [lines[0], second.trimEnd() + "…"];
+}
+
+/**
+ * 글 덩어리 그리기. anchor = "top"(y가 위쪽) | "bottom"(y가 아래쪽). 같은 스타일이면 줄 수만 같으면 크기·자리가 늘 같다.
+ */
+export function drawStyledText(ctx: CanvasRenderingContext2D, text: string | string[], s: TextStyle, anchor: "top" | "bottom") {
+  ctx.font = fontOf(s);
+  const lines = (Array.isArray(text) ? text : [text]).filter((x) => x && x.trim()).flatMap((x) => wrap2(ctx, x, TEXT_MAX_W - padX(s) * 2)).slice(0, 2);
+  if (!lines.length) return;
+  const lh = lineH(s);
+  const total = blockHeight(lines.length, s);
+  const top = anchor === "top" ? s.y * VH : s.y * VH - total;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.lineJoin = "round";
+  ctx.miterLimit = 2;
+  lines.forEach((l, i) => {
+    const cy = top + padY(s) + lh * (i + 0.5);
+    const color = i === 1 && s.accent ? s.accent : s.color;
+    if (s.mode === "box") {
+      const w = Math.min(TEXT_MAX_W, ctx.measureText(l).width + padX(s) * 2);
+      ctx.fillStyle = s.bg;
+      ctx.beginPath();
+      ctx.roundRect(TEXT_CX - w / 2, cy - lh / 2 - (i === 0 ? padY(s) : 0), w, lh + (i === 0 ? padY(s) : 0) + (i === lines.length - 1 ? padY(s) : 0), Math.round(s.size * 0.22));
+      ctx.fill();
+      ctx.fillStyle = color;
+      ctx.fillText(l, TEXT_CX, cy);
+    } else if (s.mode === "outline") {
+      ctx.save();
+      ctx.shadowColor = "rgba(0,0,0,0.5)";
+      ctx.shadowBlur = Math.round(s.size * 0.22);
+      ctx.shadowOffsetY = 3;
+      ctx.lineWidth = Math.max(6, Math.round(s.size * 0.19));
+      ctx.strokeStyle = s.bg;
+      ctx.strokeText(l, TEXT_CX, cy);
+      ctx.restore();
+      ctx.fillStyle = color;
+      ctx.fillText(l, TEXT_CX, cy);
+    } else {
+      ctx.save();
+      ctx.shadowColor = "rgba(0,0,0,0.85)";
+      ctx.shadowBlur = Math.round(s.size * 0.35);
+      ctx.shadowOffsetY = Math.round(s.size * 0.06);
+      ctx.fillStyle = color;
+      ctx.fillText(l, TEXT_CX, cy);
+      ctx.fillText(l, TEXT_CX, cy);
+      ctx.restore();
+    }
+  });
+}
+
+/** 워터마크 — 글(@아이디) 또는 로고 그림. 안전 영역 안에서만 */
+export function drawWatermark(ctx: CanvasRenderingContext2D, wm: WatermarkStyle, text: string, logo?: HTMLImageElement | null) {
+  if (!wm.on || (!text.trim() && !logo)) return;
+  ctx.save();
+  ctx.globalAlpha = wm.opacity;
+  const cy = wm.y * VH;
+  if (logo && logo.naturalWidth) {
+    const h = wm.size * 1.6;
+    const w = Math.min(TEXT_MAX_W * 0.6, (logo.naturalWidth / logo.naturalHeight) * h);
+    const x = wm.x === "left" ? X0 + 8 : TEXT_CX - w / 2;
+    ctx.drawImage(logo, x, cy - h / 2, w, h);
+  } else {
+    ctx.font = fontOf({ font: wm.font, weight: 700, size: wm.size });
+    ctx.textAlign = wm.x === "left" ? "left" : "center";
+    ctx.textBaseline = "middle";
+    ctx.shadowColor = "rgba(0,0,0,0.6)";
+    ctx.shadowBlur = 6;
+    ctx.fillStyle = wm.color;
+    ctx.fillText(text.trim(), wm.x === "left" ? X0 + 8 : TEXT_CX, cy);
+  }
+  ctx.restore();
+}
+
+/** [광고] 표시 — 안전 영역 안 왼쪽 위 (상단 카피 바로 위) */
+export function drawAdBadge(ctx: CanvasRenderingContext2D) {
+  ctx.save();
+  ctx.font = `700 28px ${fontStack("pretendard")}`;
+  const w = ctx.measureText("광고").width + 26;
+  const x = X0 + 8;
+  const y = Y0 + 4;
+  ctx.fillStyle = "rgba(0,0,0,0.5)";
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, 40, 10);
+  ctx.fill();
+  ctx.fillStyle = "#fff";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("광고", x + w / 2, y + 21);
+  ctx.restore();
+}
+
+/** 인스타 화면 가이드 (편집 미리보기 전용 — 영상에는 안 들어감) */
+export function drawSafeGuide(ctx: CanvasRenderingContext2D) {
+  ctx.save();
+  ctx.fillStyle = "rgba(255,40,80,0.22)";
+  ctx.fillRect(0, 0, VW, Y0);
+  ctx.fillRect(0, Y1, VW, VH - Y1);
+  ctx.fillRect(X1, Y0, VW - X1, Y1 - Y0);
+  ctx.strokeStyle = "rgba(255,255,255,0.9)";
+  ctx.setLineDash([16, 12]);
+  ctx.lineWidth = 3;
+  ctx.strokeRect(X0, Y0, X1 - X0, Y1 - Y0);
+  ctx.setLineDash([]);
+  ctx.fillStyle = "rgba(255,255,255,0.95)";
+  ctx.font = `700 30px ${fontStack("pretendard")}`;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  // 흉내 낸 인스타 화면 요소
+  ctx.fillText("● 내아이디 · 오디오", 40, Y0 - 90);
+  ctx.fillText("캡션·음악·버튼 영역", 40, Y1 + 90);
+  ctx.textAlign = "center";
+  ["♡", "💬", "➤", "⋯"].forEach((g, i) => ctx.fillText(g, X1 + (VW - X1) / 2, VH * 0.52 + i * 120));
+  ctx.font = `700 26px ${fontStack("pretendard")}`;
+  ctx.fillText("글자 금지", X1 + (VW - X1) / 2, VH * 0.46);
+  ctx.restore();
+}

@@ -108,3 +108,9 @@ export async function findTiktok(p: { en: string[]; tags: string[]; product: str
   if (!out.length) throw new UserFacingError("틱톡에서 같은 제품 영상을 찾지 못했어요. 검색어를 바꾸거나, 영상을 직접 올려 주세요.");
   return out.slice(0, p.want ?? 12);
 }
+
+/** 영상 하나의 고화질 주소 — hdplay 는 대개 HEVC(H.265) 720p 이상. 크롬·사파리가 재생 못 하면 화면에서 play 로 되돌린다 */
+export async function tiktokHd(url: string): Promise<{ hdplay: string | null; play: string | null }> {
+  const d = await call<{ hdplay?: string; play?: string }>("/api/", { url, hd: 1 });
+  return { hdplay: d?.hdplay || null, play: d?.play || null };
+}

@@ -41,9 +41,9 @@ export async function renderVideo(
   narration: { lines: Line[]; clips: AudioBuffer[] } | null,
   onProgress: (f: number) => void,
 ): Promise<{ blob: Blob; ext: string }> {
-  const { mime, ext } = pickMime();
+  const { mime, ext } = pickMime(!!narration);
   const v = await loadVideo(src);
-  v.muted = false;
+  v.muted = true; // 원본 소리는 넣지 않는다 (인스타에 올릴 때 음악을 고르게) — 소리는 AI 목소리를 켰을 때 그 목소리만
   const canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;
@@ -51,15 +51,13 @@ export async function renderVideo(
   const layer = makeLayer();
 
   const stream = canvas.captureStream(30);
-  const ac = new AudioContext();
-  await ac.resume();
-  const dest = ac.createMediaStreamDestination();
-  const orig = ac.createGain();
-  orig.gain.value = narration ? 0.22 : 1; // 내레이션이 있으면 원본 소리는 배경으로만
-  ac.createMediaElementSource(v).connect(orig).connect(dest);
-  dest.stream.getAudioTracks().forEach((tr) => stream.addTrack(tr));
+  // 목소리를 켰을 때만 소리 트랙을 만든다. 끄면(기본) 소리 트랙이 아예 없는 무음 영상
+  const ac = narration ? new AudioContext() : null;
+  await ac?.resume();
+  const dest = ac?.createMediaStreamDestination() ?? null;
+  dest?.stream.getAudioTracks().forEach((tr) => stream.addTrack(tr));
 
-  const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 10_000_000 });
+  const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 16_000_000 });
   const chunks: Blob[] = [];
   rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
   const stopped = new Promise<void>((r) => (rec.onstop = () => r()));
@@ -71,7 +69,7 @@ export async function renderVideo(
   draw();
   rec.start(500);
   await v.play();
-  if (narration) {
+  if (narration && ac && dest) {
     const t0 = ac.currentTime - v.currentTime;
     narration.clips.forEach((buf, i) => {
       const l = narration.lines[i];
@@ -94,6 +92,6 @@ export async function renderVideo(
   draw();
   rec.stop();
   await stopped;
-  await ac.close();
+  await ac?.close();
   return { blob: new Blob(chunks, { type: mime.split(";")[0] }), ext };
 }

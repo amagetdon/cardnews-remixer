@@ -1,5 +1,6 @@
 "use client";
 
+import { DEFAULT_VIDEO_TEMPLATE, drawAdBadge, drawStyledText, drawWatermark, type VideoTemplate } from "@/lib/video/style";
 import { detectText, type Sample, type TextBox } from "./detect";
 
 /**
@@ -11,7 +12,18 @@ import { detectText, type Sample, type TextBox } from "./detect";
 
 export type Sub = { start: number; end: number; text: string };
 export type Box = TextBox;
-export type Overlay = { hook: string[]; subtitles: Sub[]; cta: string; ad: boolean; boxes: Box[] };
+export type Overlay = {
+  hook: string[];
+  subtitles: Sub[];
+  cta: string;
+  ad: boolean;
+  boxes: Box[];
+  /** 디자인 템플릿 (없으면 기본 '클린 화이트') */
+  tpl?: VideoTemplate;
+  /** 워터마크 글(@아이디)·로고 */
+  wmText?: string;
+  wmLogo?: HTMLImageElement | null;
+};
 
 export const W = 1080;
 export const H = 1920;
@@ -119,25 +131,28 @@ export async function analyzeVideo(v: HTMLVideoElement, onProgress?: (f: number)
   return { boxes, frames };
 }
 
-/** 앱 글꼴(Pretendard)의 실제 이름 */
-function fontFamily(): string {
-  return getComputedStyle(document.body).fontFamily || "sans-serif";
-}
-
-/** 긴 자막은 줄바꿈 (어절 단위) */
-function wrap(ctx: CanvasRenderingContext2D, text: string, maxW: number): string[] {
-  const words = text.split(/\s+/).filter(Boolean);
-  const lines: string[] = [];
-  let cur = "";
-  for (const w of words) {
-    const t = cur ? `${cur} ${w}` : w;
-    if (ctx.measureText(t).width > maxW && cur) {
-      lines.push(cur);
-      cur = w;
-    } else cur = t;
+/**
+ * 영상에 박힌 글자가 얼마나 많은지 (0~1, 화면 넓이 × 시간 비율). 소스를 고를 때 글자 범벅 영상을 뒤로 보낸다.
+ * 8장만 작게 훑어서 빠르다.
+ */
+export async function textCoverage(v: HTMLVideoElement): Promise<number> {
+  const d = v.duration || 10;
+  const n = 8;
+  const sw = 160;
+  const sh = Math.round((sw * v.videoHeight) / v.videoWidth);
+  const c = document.createElement("canvas");
+  c.width = sw;
+  c.height = sh;
+  const ctx = c.getContext("2d", { willReadFrequently: true })!;
+  const samples: Sample[] = [];
+  for (let i = 0; i < n; i++) {
+    const t = ((i + 0.5) * d) / n;
+    await seek(v, t);
+    ctx.drawImage(v, 0, 0, sw, sh);
+    samples.push({ t, w: sw, h: sh, data: ctx.getImageData(0, 0, sw, sh).data });
   }
-  if (cur) lines.push(cur);
-  return lines.slice(0, 3);
+  const boxes = detectText(samples, d);
+  return boxes.reduce((a, b) => a + b.w * b.h * Math.min(1, (b.end - b.start) / d), 0);
 }
 
 /** 영상을 1080×1920 에 꽉 채울 때의 위치 */
@@ -150,50 +165,6 @@ function coverRect(vw: number, vh: number): Rect {
 }
 const toCanvas = (r: Rect, b: Box): Rect => ({ x: r.x + b.x * r.w, y: r.y + b.y * r.h, w: b.w * r.w, h: b.h * r.h });
 
-type Style = { bg: string; fg: string; accent?: string; size: number };
-const SUB_STYLE: Style = { bg: "#ffffff", fg: "#111111", size: 54 };
-const HOOK_STYLE: Style = { bg: "#111111", fg: "#ffffff", accent: "#FFE14D", size: 62 };
-const CTA_STYLE: Style = { bg: "#D6FF3A", fg: "#111111", size: 56 };
-
-/**
- * 배경 있는 글 상자 — cover(원본 글자 자리)가 있으면 그걸 다 덮을 만큼 크게, 화면 가운데 기준 좌우 대칭으로
- */
-function textBlock(ctx: CanvasRenderingContext2D, lines: string[], st: Style, centerY: number, cover?: Rect) {
-  if (!lines.length) return;
-  ctx.font = `800 ${st.size}px ${fontFamily()}`;
-  const lineH = st.size * 1.28;
-  const padX = 34;
-  const padY = 20;
-  const tw = Math.max(...lines.map((l) => ctx.measureText(l).width));
-  let half = tw / 2 + padX;
-  let top = centerY - (lines.length * lineH) / 2 - padY;
-  let bottom = centerY + (lines.length * lineH) / 2 + padY;
-  if (cover) {
-    half = Math.max(half, Math.abs(cover.x - W / 2) + 18, Math.abs(cover.x + cover.w - W / 2) + 18);
-    top = Math.min(top, cover.y - 10);
-    bottom = Math.max(bottom, cover.y + cover.h + 10);
-  }
-  half = Math.min(half, W / 2 - 8);
-  ctx.fillStyle = st.bg;
-  ctx.beginPath();
-  ctx.roundRect(W / 2 - half, top, half * 2, bottom - top, 22);
-  ctx.fill();
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  const mid = (top + bottom) / 2;
-  lines.forEach((l, i) => {
-    ctx.fillStyle = i === 1 && st.accent ? st.accent : st.fg;
-    ctx.fillText(l, W / 2, mid + (i - (lines.length - 1) / 2) * lineH + 2);
-  });
-}
-
-/** 원본 '제목' 자리 = 영상 대부분 동안 위쪽에 떠 있는 글자 줄 → 새 상단 제목을 거기에 */
-function titleBox(boxes: Box[], duration: number): Box | undefined {
-  return boxes
-    .filter((b) => b.kind === "subtitle" && b.y + b.h / 2 < 0.42 && b.end - b.start >= duration * 0.6)
-    .sort((a, b) => a.y - b.y)[0];
-}
-
 /**
  * t 초일 때 화면 위에 얹을 것만 그린다 (투명 배경)
  *  - 상단 제목: 원본 제목 자리(있으면)에, 없으면 위쪽에
@@ -203,54 +174,47 @@ function titleBox(boxes: Box[], duration: number): Box | undefined {
  */
 export function drawOverlay(ctx: CanvasRenderingContext2D, o: Overlay, t: number, duration: number, vw: number, vh: number) {
   ctx.clearRect(0, 0, W, H);
-  const r = coverRect(vw, vh);
-  const title = titleBox(o.boxes, duration);
-  const slots = o.boxes.filter((b) => b.kind === "subtitle" && b !== title && t >= b.start && t < b.end).map((b) => toCanvas(r, b));
-
-  // 상단 제목
-  if (o.hook.some(Boolean)) {
-    const tr = title ? toCanvas(r, title) : undefined;
-    ctx.font = `800 ${HOOK_STYLE.size}px ${fontFamily()}`;
-    textBlock(ctx, o.hook.filter(Boolean), HOOK_STYLE, tr ? tr.y + tr.h / 2 : 250, tr);
-  } else if (title && t >= title.start && t < title.end) {
-    textBlock(ctx, [" "], SUB_STYLE, 0, toCanvas(r, title));
-  }
-
-  // [광고]
-  if (o.ad) {
-    ctx.font = `700 32px ${fontFamily()}`;
-    const w = ctx.measureText("[광고]").width + 28;
-    ctx.fillStyle = "rgba(0,0,0,0.55)";
-    ctx.beginPath();
-    ctx.roundRect(W - 40 - w, 92, w, 52, 12);
-    ctx.fill();
-    ctx.fillStyle = "#fff";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("[광고]", W - 40 - w / 2, 119);
-  }
-
+  // 디자인 템플릿대로 — 한 영상 안에서는 글자 크기·자리가 늘 같다 (인스타 화면에 가리는 곳은 피해서)
+  const tpl = o.tpl ?? DEFAULT_VIDEO_TEMPLATE;
+  if (o.hook.some(Boolean)) drawStyledText(ctx, o.hook.filter(Boolean), tpl.hook, "top");
+  if (o.ad) drawAdBadge(ctx);
   const ctaOn = duration > 0 && t >= duration - CTA_SECONDS;
-  let text: string | null = null;
-  if (!ctaOn) {
+  if (ctaOn) drawStyledText(ctx, o.cta, tpl.cta, "bottom");
+  else {
     const s = o.subtitles.find((x) => t >= x.start && t < x.end);
-    text = s?.text ?? null;
-    if (!text && slots.length) {
-      const prev = [...o.subtitles].filter((x) => x.start <= t).sort((a, b) => b.start - a.start)[0];
-      const next = o.subtitles.filter((x) => x.start > t).sort((a, b) => a.start - b.start)[0];
-      text = (prev ?? next)?.text ?? " ";
-    }
+    if (s?.text) drawStyledText(ctx, s.text, tpl.sub, "bottom");
   }
-  const st = ctaOn ? CTA_STYLE : SUB_STYLE;
-  const msg = ctaOn ? o.cta : text;
-  if (!msg) return;
-  ctx.font = `800 ${st.size}px ${fontFamily()}`;
-  const lines = wrap(ctx, msg, W - 180);
-  if (slots.length) {
-    // 첫 자리에 새 글, 나머지 자리는 같은 배경으로 덮기만
-    slots.forEach((sl, i) => textBlock(ctx, i === 0 ? lines : [" "], st, sl.y + sl.h / 2, sl));
-  } else {
-    textBlock(ctx, lines, st, H * 0.7);
+  drawWatermark(ctx, tpl.wm, o.wmText ?? "", o.wmLogo);
+}
+
+/** 원본 글자(제목·자막) 자리를 흐리게 — 작게 줄였다 키워서 글자를 뭉갠다 (상자로 덮지 않음) */
+let blurC: HTMLCanvasElement | null = null;
+function blurSlots(ctx: CanvasRenderingContext2D, r: Rect, boxes: Box[], t: number) {
+  blurC ??= document.createElement("canvas");
+  const bctx = blurC.getContext("2d")!;
+  for (const b of boxes) {
+    if (b.kind !== "subtitle" || t < b.start || t >= b.end) continue;
+    const c = toCanvas(r, b);
+    const x = Math.max(0, Math.round(c.x - 14));
+    const y = Math.max(0, Math.round(c.y - 10));
+    const w = Math.min(W - x, Math.round(c.w + 28));
+    const h = Math.min(H - y, Math.round(c.h + 20));
+    if (w < 8 || h < 8) continue;
+    const sw = Math.max(2, Math.round(w / 14));
+    const sh = Math.max(2, Math.round(h / 14));
+    blurC.width = sw;
+    blurC.height = sh;
+    bctx.imageSmoothingEnabled = true;
+    bctx.imageSmoothingQuality = "high";
+    bctx.drawImage(ctx.canvas, x, y, w, h, 0, 0, sw, sh);
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, Math.min(18, h / 3));
+    ctx.clip();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(blurC, 0, 0, sw, sh, x, y, w, h);
+    ctx.restore();
   }
 }
 
@@ -304,8 +268,11 @@ export function drawComposite(ctx: CanvasRenderingContext2D, layer: HTMLCanvasEl
   const r = coverRect(v.videoWidth, v.videoHeight);
   ctx.fillStyle = "#000";
   ctx.fillRect(0, 0, W, H);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high"; // 720p 원본을 1080 으로 키울 때 덜 뭉개지게
   ctx.drawImage(v, r.x, r.y, r.w, r.h);
   eraseMarks(ctx, r, o.boxes, v.currentTime);
+  blurSlots(ctx, r, o.boxes, v.currentTime);
   drawOverlay(layer.getContext("2d")!, o, v.currentTime, v.duration || 0, v.videoWidth, v.videoHeight);
   ctx.drawImage(layer, 0, 0);
 }
@@ -317,7 +284,13 @@ export function makeLayer(): HTMLCanvasElement {
   return c;
 }
 
-export function pickMime(): { mime: string; ext: string } {
+export function pickMime(audio = true): { mime: string; ext: string } {
+  // 소리 없는 영상이면 영상 코덱만 적는다 (소리 트랙 없이 저장)
+  const silent = [
+    ["video/mp4;codecs=avc1.640028", "mp4"],
+    ["video/mp4;codecs=avc1.42E01E", "mp4"],
+  ];
+  if (!audio) for (const [mime, ext] of silent) if (typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(mime)) return { mime, ext };
   const list = [
     ["video/mp4;codecs=avc1.640028,mp4a.40.2", "mp4"],
     ["video/mp4;codecs=avc1.42E01E,mp4a.40.2", "mp4"],
@@ -346,7 +319,7 @@ export async function renderWithOverlay(src: string, o: Overlay, onProgress: (f:
   ac.createMediaElementSource(v).connect(dest); // 스피커로는 안 나감
   dest.stream.getAudioTracks().forEach((tr) => stream.addTrack(tr));
 
-  const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 10_000_000 });
+  const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 16_000_000 });
   const chunks: Blob[] = [];
   rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
   const stopped = new Promise<void>((r) => (rec.onstop = () => r()));

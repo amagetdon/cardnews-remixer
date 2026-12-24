@@ -5,7 +5,8 @@ export type VideoPlan = { hook: string[]; lines: Line[]; caption: string; cta: s
 export const CTA_SECONDS = 2.5;
 
 export function ctaText(keyword: string) {
-  return keyword ? `댓글에 '${keyword}' 남겨주세요` : "제품 정보는 프로필 링크에 있어요";
+  // 기본 CTA = 댓글에 '나도' (설정에서 키워드를 바꿀 수 있다)
+  return `댓글에 '${keyword || "나도"}' 남겨주세요`;
 }
 
 /** 줄마다 끝 시각 = 다음 줄 시작 (마지막 줄은 CTA 전까지) */
@@ -56,4 +57,23 @@ export function rankFound(list: FoundVideo[]): FoundVideo[] {
       per.set(k, c + 1);
       return c < 2;
     });
+}
+
+/**
+ * 목소리 없이(기본) 자막만 쓸 때 — 줄마다 읽을 만큼은 보이게 (한 글자 약 0.11초, 1.2~3.2초).
+ * 앞 줄이 늘어나면 다음 줄을 뒤로 밀고, 마지막 댓글 안내 자리 전에 끝낸다.
+ */
+export function readableLines(lines: Line[], duration: number): Line[] {
+  const last = Math.max(1, duration - CTA_SECONDS);
+  const out: Line[] = [];
+  let free = 0;
+  for (const l of lines) {
+    const need = Math.min(3.2, Math.max(1.2, 0.35 + l.text.replace(/\s/g, "").length * 0.11));
+    const start = Math.max(l.start, free);
+    if (start >= last - 0.6) break;
+    out.push({ text: l.text, start, end: Math.min(last, start + need) });
+    free = start + need;
+  }
+  // 원래 다음 줄까지 비어 있던 시간은 앞 줄을 계속 보여 준다
+  return out.map((l, i) => ({ ...l, end: Math.min(last, Math.max(l.end, out[i + 1]?.start ?? last)) }));
 }
