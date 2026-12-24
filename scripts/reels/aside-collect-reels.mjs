@@ -25,7 +25,7 @@ const ASIDE = process.env.ASIDE_BIN || path.join(HOME, ".local/bin/aside");
 const REPO = process.env.HOT_DATA_REPO || "amagetdon/cardnews-remixer";
 const BRANCH = "reels-data";
 const PER_ACCOUNT = Number(process.env.REELS_PER_ACCOUNT || 24); // 계정당 최근 릴스 몇 개
-const BATCH = 6; // 한 번의 Aside 실행에서 볼 계정 수 (1회 150초 제한)
+const BATCH = 4; // 한 번의 Aside 실행에서 볼 계정 수 (1회 150초 제한)
 const KEEP_DAYS = 60; // 이보다 오래된 릴스는 목록에서 뺀다
 const PUSH = !process.argv.includes("--no-push");
 
@@ -73,8 +73,10 @@ for (const u of ${JSON.stringify(accounts)}) {
   try {
     await page.goto("https://www.instagram.com/" + u + "/reels/");
     await sleep(3500);
+    // 인스타가 '사람인지 확인' 화면으로 보내면 즉시 멈춘다 (자동으로 풀지 않는다 — 사람이 Aside 에서 직접 확인)
+    if (["accounts/suspended", "challenge", "accounts/login"].some((k) => page.url().includes(k))) { out.__blocked = page.url().slice(0, 120); break; }
     const gone = await page.evaluate(() => /이용할 수 없습니다|isn't available|페이지를 사용할 수 없습니다/.test(document.title + " " + document.body.innerText.slice(0, 600)));
-    for (let k = 0; k < 3 && !gone; k++) { await page.mouse.wheel(0, 2400); await sleep(1400); }
+    for (let k = 0; k < 2 && !gone; k++) { await page.mouse.wheel(0, 2400); await sleep(1800); }
     const seen = new Map();
     for (const b of bucket.filter((x) => x.who === u)) {
       try {
@@ -89,12 +91,15 @@ for (const u of ${JSON.stringify(accounts)}) {
             duration: m.video_duration ?? null,
             caption: (m.caption?.text || "").slice(0, 600),
             thumbUrl: m.image_versions2?.candidates?.[0]?.url || "",
+            // 영상 파일 주소 (서버에서는 음악 들어간 릴스 영상을 못 받으므로 수집할 때 같이 적어 둔다, 며칠 뒤 만료)
+            videoUrl: m.video_versions?.[0]?.url || "",
           });
         }
       } catch (e) {}
     }
     out[u] = { gone, items: [...seen.values()].slice(0, ${PER_ACCOUNT}), ms: Date.now() - t0 };
   } catch (e) { out[u] = { error: String(e).slice(0, 120), items: [] }; }
+  await sleep(4000 + Math.random() * 5000); // 계정 사이 쉬기 (너무 빠르면 인스타가 사람 확인을 요구함)
 }
 __out = out;
 `);
@@ -152,7 +157,8 @@ async function main() {
   const reels = prev.reels || {};
   const followers = {};
   let got = 0;
-  for (let i = 0; i < accounts.length; i += BATCH) {
+  let blocked = false;
+  for (let i = 0; i < accounts.length && !blocked; i += BATCH) {
     const part = accounts.slice(i, i + BATCH);
     let r = {};
     try {
@@ -161,6 +167,11 @@ async function main() {
       log(`⚠ ${part.join(",")} 실패: ${e.message.slice(0, 160)}`);
       continue;
     }
+    if (r.__blocked) {
+      log(`⛔ 인스타가 '사람인지 확인'을 요구해서 멈췄어요 (${r.__blocked}). Aside 에서 인스타를 열어 직접 확인해 주세요.`);
+      delete r.__blocked;
+      blocked = true;
+    }
     for (const [u, d] of Object.entries(r)) {
       if (d.followers != null) followers[u] = d.followers;
       if (d.gone) for (const [c, x] of Object.entries(reels)) if (x.account === u) delete reels[c];
@@ -168,7 +179,7 @@ async function main() {
         const old = reels[it.code];
         const hist = old?.hist || [];
         if (it.views != null) hist.push([Date.now(), it.views]);
-        reels[it.code] = { ...it, account: u, hist: hist.slice(-14), firstSeen: old?.firstSeen || Date.now() };
+        reels[it.code] = { ...it, videoUrl: it.videoUrl || old?.videoUrl || "", account: u, hist: hist.slice(-14), firstSeen: old?.firstSeen || Date.now() };
         got++;
       }
       log(`  @${u}: 릴스 ${d.items.length}개${d.gone ? " (없어진 계정)" : ""}${d.error ? " 오류 " + d.error : ""}`);

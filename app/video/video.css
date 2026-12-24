@@ -37,3 +37,4 @@
   border: 1.5px solid var(--line-strong); background: transparent; color: var(--muted); cursor: pointer;
 }
 .vd-sort.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+.vd-hot-filters select { width: auto; min-width: 160px; }

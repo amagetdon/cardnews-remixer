@@ -8,6 +8,8 @@ export type HotReel = {
   duration: number | null;
   caption: string;
   thumb: boolean;
+  /** 수집할 때 받아 둔 영상 파일 주소 (인스타 CDN, 며칠 뒤 만료) */
+  videoUrl?: string;
   /** [시각(ms), 조회수] 기록 — 하루 늘어난 조회수 계산용 */
   hist?: [number, number][];
 };
@@ -26,4 +28,21 @@ export function viewGain(r: HotReel): number {
   const h = r.hist ?? [];
   if (h.length < 2) return 0;
   return Math.max(0, h[h.length - 1][1] - h[h.length - 2][1]);
+}
+
+/** 인기 영상에 있는 릴스면 수집 때 적어 둔 영상 주소 (만료 전일 때만) */
+export async function storedReelVideo(code: string): Promise<{ videoUrl: string; caption: string } | null> {
+  try {
+    const bucket = Math.floor(Date.now() / 600_000);
+    const res = await fetch(`${reelsRawUrl("reels.json")}?v=${bucket}`, { cache: "no-store", signal: AbortSignal.timeout(15_000) });
+    if (!res.ok) return null;
+    const d = (await res.json()) as ReelsData;
+    const r = d.reels?.[code];
+    if (!r?.videoUrl) return null;
+    const oe = new URL(r.videoUrl).searchParams.get("oe"); // 만료 시각(16진 초)
+    if (oe && parseInt(oe, 16) * 1000 < Date.now() + 10 * 60_000) return null;
+    return { videoUrl: r.videoUrl, caption: r.caption || "" };
+  } catch {
+    return null;
+  }
 }
