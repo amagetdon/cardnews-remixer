@@ -4,7 +4,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import FontPicker from "@/components/FontPicker";
 import { loadFonts, snapWeight } from "@/lib/webfonts";
 import {
+  AD_OFF_NOTICE,
+  AD_TEXTS,
+  DEFAULT_AD,
   SIZE_RANGE,
+  loadAd,
+  saveAd,
+  type AdStyle,
   SAFE,
   VH,
   VW,
@@ -26,10 +32,10 @@ import {
   type VideoTemplate,
 } from "@/lib/video/style";
 
-type Part = "hook" | "sub" | "cta" | "wm";
-const PART_LABEL: Record<Part, string> = { hook: "상단 카피", sub: "자막", cta: "댓글 안내", wm: "워터마크" };
+type Part = "hook" | "sub" | "cta" | "wm" | "ad";
+const PART_LABEL: Record<Part, string> = { hook: "상단 카피", sub: "자막", cta: "댓글 안내", wm: "워터마크", ad: "광고 표시" };
 const MODE_LABEL: Record<TextMode, string> = { outline: "테두리 글씨", box: "상자", shadow: "그림자만" };
-const SAMPLE = { hook: ["이거 하나로", "살림 끝났어요"], sub: "벽에 쭉 붙여주면 돼요. 공간이 두 배로 넓어져요", cta: "댓글에 '나도' 남겨주세요" };
+const SAMPLE = { hook: ["이거 하나로", "살림 끝났어요"], sub: "벽에 쭉 붙여주면 돼요", cta: "댓글에 '나도' 남겨주세요" };
 
 /** 미리보기 배경 (제품 영상 느낌의 그라데이션 — 실제 영상 없이도 글자 자리를 볼 수 있게) */
 function paintBackdrop(ctx: CanvasRenderingContext2D) {
@@ -45,12 +51,12 @@ function paintBackdrop(ctx: CanvasRenderingContext2D) {
   ctx.fill();
 }
 
-function paint(c: HTMLCanvasElement, t: VideoTemplate, show: "sub" | "cta", guide: boolean, wmText: string, logo: HTMLImageElement | null) {
+function paint(c: HTMLCanvasElement, t: VideoTemplate, show: "sub" | "cta", guide: boolean, wmText: string, logo: HTMLImageElement | null, ad: AdStyle) {
   const ctx = c.getContext("2d")!;
   ctx.setTransform(c.width / VW, 0, 0, c.height / VH, 0, 0);
   paintBackdrop(ctx);
   drawStyledText(ctx, SAMPLE.hook, t.hook, "top");
-  drawAdBadge(ctx);
+  drawAdBadge(ctx, ad);
   if (show === "sub") drawStyledText(ctx, SAMPLE.sub, t.sub, "bottom");
   else drawStyledText(ctx, SAMPLE.cta, t.cta, "bottom");
   drawWatermark(ctx, t.wm, wmText || "@내아이디", logo);
@@ -67,12 +73,20 @@ export default function VideoTemplates() {
   const [logoImg, setLogoImg] = useState<HTMLImageElement | null>(null);
   const [fontTick, setFontTick] = useState(0);
   const [saved, setSaved] = useState<string | null>(null);
+  const [ad, setAdState] = useState<AdStyle>(DEFAULT_AD);
+  const setAd = (p: Partial<AdStyle>) =>
+    setAdState((a) => {
+      const n = { ...a, ...p };
+      saveAd(n);
+      return n;
+    });
   const big = useRef<HTMLCanvasElement>(null);
   const thumbs = useRef<Record<string, HTMLCanvasElement | null>>({});
 
   useEffect(() => {
     setList(allVideoTemplates());
     setDraft(loadActiveVideoTemplate());
+    setAdState(loadAd());
     const w = loadWatermark();
     setWmText(w.text);
     setLogo(w.logo);
@@ -97,12 +111,12 @@ export default function VideoTemplates() {
   }, [fontKey]);
 
   useEffect(() => {
-    if (draft && big.current) paint(big.current, draft, part === "cta" ? "cta" : "sub", guide, wmText, logoImg);
+    if (draft && big.current) paint(big.current, draft, part === "cta" ? "cta" : "sub", guide, wmText, logoImg, ad);
     for (const t of list) {
       const c = thumbs.current[t.id];
-      if (c) paint(c, t, "sub", false, wmText, logoImg);
+      if (c) paint(c, t, "sub", false, wmText, logoImg, ad);
     }
-  }, [draft, part, guide, wmText, logoImg, list, fontTick]);
+  }, [draft, part, guide, wmText, logoImg, list, fontTick, ad]);
 
   if (!draft) return null;
 
@@ -213,7 +227,40 @@ export default function VideoTemplates() {
             ))}
           </div>
 
-          {part !== "wm" && textControls(part)}
+          {part !== "wm" && part !== "ad" && textControls(part)}
+          {part === "ad" && (
+            <div className="vt-section">
+              <label className="vd-check">
+                <input type="checkbox" checked={ad.on} onChange={(e) => setAd({ on: e.target.checked })} /> 영상에 광고 표시 (기본 켬)
+              </label>
+              {!ad.on && <p className="notice small" style={{ margin: 0 }}>⚠️ {AD_OFF_NOTICE}</p>}
+              <div className="vt-row">
+                <span>문구</span>
+                <div className="vt-tabs">
+                  {AD_TEXTS.map((t) => (
+                    <button key={t} type="button" className={`btn btn-sm ${ad.text === t ? "btn-primary" : "btn-secondary"}`} onClick={() => setAd({ text: t })}>
+                      {t}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="vt-row">
+                <span>크기 {ad.size}px</span>
+                <input type="range" min={22} max={40} value={ad.size} onChange={(e) => setAd({ size: +e.target.value })} />
+              </div>
+              <div className="vt-row">
+                <span>가로</span>
+                <div className="vt-tabs">
+                  {(["left", "center"] as const).map((x) => (
+                    <button key={x} type="button" className={`btn btn-sm ${ad.x === x ? "btn-primary" : "btn-secondary"}`} onClick={() => setAd({ x })}>
+                      {x === "left" ? "왼쪽" : "가운데"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <p className="hint" style={{ margin: 0 }}>광고 표시는 인스타 화면에 가리지 않는 안전 영역 맨 위에 들어가요. 바꾸면 모든 템플릿에 바로 적용돼요.</p>
+            </div>
+          )}
           {part === "wm" && (
             <div className="vt-section">
               <label className="vd-check">

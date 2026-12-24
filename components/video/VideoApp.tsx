@@ -8,7 +8,24 @@ import { analyzeVideo, loadVideo, postJson, textCoverage, type Box, type Overlay
 import { decodeClips, fitLines, renderVideo } from "@/lib/video/render";
 import { concatVideos, sourceThumb } from "@/lib/video/concat";
 import { CTA_SECONDS, VOICES, rankFound, readableLines, type FoundVideo, type Line, type SearchTerms, type VideoPlan } from "@/lib/video/shared";
-import { allVideoTemplates, loadActiveVideoTemplate, loadWatermark, prefillWatermark, saveActiveVideoTemplate, saveWatermark, type VideoTemplate } from "@/lib/video/style";
+import {
+  AD_OFF_NOTICE,
+  AD_TEXTS,
+  allVideoTemplates,
+  lineMaxW,
+  loadActiveVideoTemplate,
+  loadAd,
+  loadWatermark,
+  measurerFor,
+  prefillWatermark,
+  saveActiveVideoTemplate,
+  saveAd,
+  saveWatermark,
+  withAdCaption,
+  type AdStyle,
+  type VideoTemplate,
+} from "@/lib/video/style";
+import { fits, maxCharsFor, splitTimed } from "@/lib/video/oneline";
 import { loadFonts } from "@/lib/webfonts";
 import ProgressPanel, { useProgress, type ProgressConfig } from "@/components/ProgressPanel";
 
@@ -51,8 +68,8 @@ const SEARCH: { key: string; label: string; langs: ("ko" | "zh" | "en")[]; url: 
   { key: "douyin", label: "도우인", langs: ["zh"], url: (q) => `https://www.douyin.com/search/${encodeURIComponent(q)}?type=video` },
 ];
 const OPT_KEY = "video.options.v2"; // v2: 기본 댓글 키워드 '나도'
-type Options = { keyword: string; voice: string; narration: boolean; ad: boolean; autoPick: boolean };
-const DEFAULT_OPT: Options = { keyword: "나도", voice: "coral", narration: true, ad: true, autoPick: true };
+type Options = { keyword: string; voice: string; narration: boolean; ad: boolean; autoPick: boolean; captionAd: boolean };
+const DEFAULT_OPT: Options = { keyword: "나도", voice: "coral", narration: true, ad: true, autoPick: true, captionAd: true };
 /** 자동으로 고르는 소스 수 */
 const AUTO_PICK = 3;
 /** 박힌 글자가 이보다 많으면(화면 넓이×시간 비율) '글자 많은 영상'으로 보고 뒤로 보낸다 */
@@ -103,7 +120,15 @@ export default function VideoApp() {
   const [tpls, setTpls] = useState<VideoTemplate[]>([]);
   const [tplId, setTplId] = useState("");
   const [wmText, setWmText] = useState("");
+  const [ad, setAdState] = useState<AdStyle>({ on: true, text: "광고", size: 28, x: "left" });
+  const setAd = (p: Partial<AdStyle>) =>
+    setAdState((a) => {
+      const n = { ...a, ...p };
+      saveAd(n);
+      return n;
+    });
   useEffect(() => {
+    setAdState(loadAd());
     setTpls(allVideoTemplates());
     setTplId(loadActiveVideoTemplate().id);
     setWmText(loadWatermark().text);
@@ -242,9 +267,16 @@ export default function VideoApp() {
           frames: a.frames.map((f) => ({ t: f.t, dataUrl: f.small })),
           caption,
           keyword: opt.keyword.trim(),
+          // 자막은 무조건 한 줄 — 고른 템플릿 글자 크기로 한 줄에 들어가는 글자 수를 계산해 AI 에게 알려 준다
+          maxChars: (() => {
+            const st = loadActiveVideoTemplate().sub;
+            return maxCharsFor(measurerFor(st), lineMaxW(st));
+          })(),
           duration,
           slots: boxes.filter((b) => b.kind === "subtitle").map((b) => ({ start: b.start, end: b.end, y: b.y + b.h / 2 })),
         });
+        // 캡션 첫 줄 광고 문구 (설정에서 끌 수 있음, 기본 켬)
+        if (opt.captionAd) plan = { ...plan, caption: withAdCaption(plan.caption) };
         prog.set("script", "done");
       }
 
@@ -273,7 +305,10 @@ export default function VideoApp() {
       await loadFonts([tpl.hook, tpl.sub, tpl.cta].map((x) => ({ id: x.font, w: x.weight })).concat([{ id: tpl.wm.font, w: 700 }]), `${plan.hook.join(" ")} ${plan.cta} @`).catch(() => {});
       const wm = loadWatermark();
       const wmLogo = wm.logo ? await loadImage(wm.logo).catch(() => null) : null;
-      const overlay: Overlay = { hook: plan.hook, subtitles: lines, cta: plan.cta, ad: opt.ad, boxes, tpl, wmText: wm.text, wmLogo };
+      // 자막은 무조건 한 줄 — 넘치는 줄은 어절에서 나눠 시간을 나눈 여러 개의 한 줄 자막으로 (글자 크기는 그대로)
+      const subs = splitTimed(lines, measurerFor(tpl.sub), lineMaxW(tpl.sub));
+      const adNow = loadAd();
+      const overlay: Overlay = { hook: plan.hook, subtitles: subs, cta: plan.cta, ad: adNow.on, adStyle: adNow, boxes, tpl, wmText: wm.text, wmLogo };
       const { blob, ext } = await renderVideo(src, overlay, narration, (f) => prog.tick("render", f));
       prog.set("render", "done");
 
@@ -649,7 +684,20 @@ export default function VideoApp() {
           <input type="checkbox" checked={opt.narration} onChange={(e) => setO({ narration: e.target.checked })} /> AI 목소리 넣기 (원본 소리는 항상 빠지고 이 목소리만 들어가요. 끄면 소리 없는 영상)
         </label>
         <label className="vd-check">
-          <input type="checkbox" checked={opt.ad} onChange={(e) => setO({ ad: e.target.checked })} /> 영상에 [광고] 표시
+          <input type="checkbox" checked={ad.on} onChange={(e) => setAd({ on: e.target.checked })} /> 영상에 광고 표시
+          {ad.on && (
+            <select value={ad.text} onChange={(e) => setAd({ text: e.target.value })} style={{ marginLeft: 8, width: "auto" }} aria-label="광고 표시 문구">
+              {AD_TEXTS.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          )}
+        </label>
+        {!ad.on && <p className="notice small" style={{ margin: 0 }}>⚠️ {AD_OFF_NOTICE}</p>}
+        <label className="vd-check">
+          <input type="checkbox" checked={opt.captionAd !== false} onChange={(e) => setO({ captionAd: e.target.checked })} /> 캡션 첫 줄에 광고 문구 넣기 ([광고] 쿠팡 파트너스 활동으로…)
         </label>
         <label className="vd-check">
           <input type="checkbox" checked={opt.autoPick !== false} onChange={(e) => setO({ autoPick: e.target.checked })} /> 소스 자동으로 골라 끝까지 만들기 (끄면 받은 뒤 직접 고르기)
@@ -929,7 +977,7 @@ export default function VideoApp() {
                 <textarea className="vd-caption" rows={7} value={made.plan.caption} onChange={(e) => setMade({ ...made, plan: { ...made.plan, caption: e.target.value } })} />
                 <details className="vd-more">
                   <summary>자막·대본 고치기</summary>
-                  <ScriptEditor plan={made.plan} onChange={(plan) => setMade({ ...made, plan })} />
+                  <ScriptEditor plan={made.plan} tpl={tpls.find((t) => t.id === tplId) ?? loadActiveVideoTemplate()} onChange={(plan) => setMade({ ...made, plan })} />
                   <button
                     className="btn btn-primary btn-block"
                     disabled={running}
@@ -965,7 +1013,10 @@ export default function VideoApp() {
   );
 }
 
-function ScriptEditor({ plan, onChange }: { plan: VideoPlan; onChange: (p: VideoPlan) => void }) {
+function ScriptEditor({ plan, tpl, onChange }: { plan: VideoPlan; tpl: VideoTemplate; onChange: (p: VideoPlan) => void }) {
+  // 자막은 무조건 한 줄 — 넘치면 경고 + 자동으로 나누기
+  const measure = measurerFor(tpl.sub);
+  const maxW = lineMaxW(tpl.sub);
   const setLines = (lines: Line[]) => onChange({ ...plan, lines: [...lines].sort((x, y) => x.start - y.start) });
   const setLine = (i: number, p: Partial<Line>) => onChange({ ...plan, lines: plan.lines.map((l, j) => (j === i ? { ...l, ...p } : l)) });
   const num = (v: string) => Math.max(0, Math.round((parseFloat(v) || 0) * 10) / 10);
@@ -990,13 +1041,27 @@ function ScriptEditor({ plan, onChange }: { plan: VideoPlan; onChange: (p: Video
       <div className="sf-field">
         <span>자막 한 줄씩 (시작·끝 초 — 목소리를 켜면 AI 가 이대로 읽어요)</span>
         {plan.lines.map((l, i) => (
-          <div key={i} className="vd-line vd-line-timed">
-            <input type="number" step={0.1} min={0} value={+l.start.toFixed(1)} aria-label="시작 초" onChange={(e) => setLine(i, { start: num(e.target.value) })} onBlur={() => setLines(plan.lines)} />
-            <input type="number" step={0.1} min={0} value={+l.end.toFixed(1)} aria-label="끝 초" onChange={(e) => setLine(i, { end: num(e.target.value) })} />
-            <input type="text" value={l.text} onChange={(e) => setLine(i, { text: e.target.value })} />
-            <button type="button" className="btn btn-secondary btn-sm" aria-label="이 줄 지우기" onClick={() => setLines(plan.lines.filter((_, j) => j !== i))}>
-              ✕
-            </button>
+          <div key={i}>
+            <div className="vd-line vd-line-timed">
+              <input type="number" step={0.1} min={0} value={+l.start.toFixed(1)} aria-label="시작 초" onChange={(e) => setLine(i, { start: num(e.target.value) })} onBlur={() => setLines(plan.lines)} />
+              <input type="number" step={0.1} min={0} value={+l.end.toFixed(1)} aria-label="끝 초" onChange={(e) => setLine(i, { end: num(e.target.value) })} />
+              <input type="text" value={l.text} onChange={(e) => setLine(i, { text: e.target.value })} aria-invalid={!fits(l.text, measure, maxW)} />
+              <button type="button" className="btn btn-secondary btn-sm" aria-label="이 줄 지우기" onClick={() => setLines(plan.lines.filter((_, j) => j !== i))}>
+                ✕
+              </button>
+            </div>
+            {!fits(l.text, measure, maxW) && (
+              <div className="vd-line-warn">
+                ⚠️ 한 줄에 안 들어가요 (자막은 무조건 한 줄)
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setLines([...plan.lines.slice(0, i), ...splitTimed([l], measure, maxW), ...plan.lines.slice(i + 1)])}
+                >
+                  ✂️ 자동으로 나누기
+                </button>
+              </div>
+            )}
           </div>
         ))}
         <button

@@ -82,3 +82,5 @@
   .vt-wrap { grid-template-columns: 1fr; }
   .vt-preview { position: static; max-width: 300px; margin: 0 auto; }
 }
+.vd-line-warn { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: -2px 0 8px; font-size: 0.85rem; color: #e5484d; }
+.vd-line-timed input[aria-invalid="true"] { border-color: #e5484d; }
