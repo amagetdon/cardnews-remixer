@@ -9,6 +9,7 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 type KeyState = {
   loggedIn: boolean;
   member?: "active" | "blocked" | "none";
+  serverKey?: boolean;
   hasKey?: boolean;
   last4?: string | null;
   updatedAt?: string | null;
@@ -104,7 +105,7 @@ export default function ConnectApp() {
       return "키를 지웠어요.";
     });
 
-  const ownKey = !!st.hasKey;
+  const ownKey = !!st.hasKey && !st.serverKey;
   const igActive = dm?.accounts.filter((a) => a.status === "active") ?? [];
 
   return (
@@ -149,7 +150,12 @@ export default function ConnectApp() {
             키 하나로 사진·영상 만들기를 다 써요. 키는 암호화해서 저장하고, 화면에는 끝 4자리만 보여요.
           </p>
 
-          {st.hasKey ? (
+          {st.serverKey ? (
+            <div className="key-status ok">
+              <span>✓ 관리자 — 운영자 키 사용 중</span>
+              <b>따로 안 넣어도 돼요</b>
+            </div>
+          ) : st.hasKey ? (
             <div className="key-status ok">
               <span>✓ 저장된 키</span>
               <b>sk-…{st.last4}</b>
@@ -199,7 +205,7 @@ export default function ConnectApp() {
             </div>
           )}
 
-          <KeyGuide open={!st.hasKey} />
+          {!st.serverKey && <KeyGuide open={!st.hasKey} />}
         </section>
       )}
 
