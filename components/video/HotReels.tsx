@@ -5,7 +5,8 @@ import { useEffect, useMemo, useState } from "react";
 import { viewGain, type HotReel, type ReelsData } from "@/lib/reels";
 
 type Sort = "gain" | "views" | "comments";
-const SORT_LABEL: Record<Sort, string> = { gain: "요즘 뜨는 순", views: "조회수 순", comments: "댓글 많은 순" };
+// 기본 = 댓글 많은 순 (댓글이 많이 달리는 게시물·상품이 가장 돈이 된다)
+const SORT_LABEL: Record<Sort, string> = { comments: "댓글 많은 순", gain: "요즘 뜨는 순", views: "조회수 순" };
 
 const fmt = (n: number | null | undefined) => {
   if (n == null) return "-";
@@ -21,7 +22,7 @@ const fmt = (n: number | null | undefined) => {
 export default function HotReels({ limit, onPick }: { limit?: number; onPick?: (code: string) => void }) {
   const [data, setData] = useState<ReelsData | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [sort, setSort] = useState<Sort>("gain");
+  const [sort, setSort] = useState<Sort>("comments");
   const [account, setAccount] = useState("");
 
   useEffect(() => {

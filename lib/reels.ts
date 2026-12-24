@@ -12,6 +12,9 @@ export type HotReel = {
   videoUrl?: string;
   /** [시각(ms), 조회수] 기록 — 하루 늘어난 조회수 계산용 */
   hist?: [number, number][];
+  /** 타임투 순위판이 계산한 하루 늘어난 조회수 */
+  dailyDelta?: number | null;
+  category?: string;
 };
 export type ReelsData = {
   updatedAt: string;
@@ -25,6 +28,7 @@ export const reelsRawUrl = (file: string) => `https://raw.githubusercontent.com/
 
 /** 마지막 두 기록 사이 늘어난 조회수 */
 export function viewGain(r: HotReel): number {
+  if (r.dailyDelta != null) return Math.max(0, r.dailyDelta);
   const h = r.hist ?? [];
   if (h.length < 2) return 0;
   return Math.max(0, h[h.length - 1][1] - h[h.length - 2][1]);

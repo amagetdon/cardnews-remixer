@@ -21,10 +21,24 @@ AI(대본·목소리)는 **각 이용자가 마이페이지에 넣은 OpenAI 키
 
 ### 인기 영상 (자동 수집)
 
-`scripts/reels/accounts.json` 의 쇼핑 릴스 계정들을 이 맥의 Aside 루틴이 매일 아침(인기 카드뉴스 수집 직후, `scripts/hot/aside-run.sh`) 돌며
-각 계정 릴스 탭의 조회수·댓글 수를 모아 `reels-data` 브랜치(`reels.json` + `thumbs/*.webp`)에 올립니다 (`scripts/reels/aside-collect-reels.mjs`).
-화면은 `/api/video/hot` 으로 읽고, 카드의 **이 영상으로 만들기** 한 번이면 바로 영상 만들기가 시작됩니다.
-계정 추가·삭제는 `accounts.json` 만 고치면 다음 수집부터 반영됩니다.
+매일 아침 이 맥의 루틴(`scripts/hot/aside-run.sh`)이 인기 카드뉴스 수집 바로 뒤에 `scripts/reels/aside-collect-reels.mjs` 를 돌려
+`reels-data` 브랜치(`reels.json` + `thumbs/*.webp`)에 올립니다. 화면은 `/api/video/hot` 으로 읽고, **기본 정렬은 댓글 많은 순**입니다
+(댓글이 많이 달리는 게시물·상품이 가장 돈이 되기 때문). 카드의 **이 영상으로 만들기** 한 번이면 바로 영상 만들기가 시작됩니다.
+
+**출처는 `scripts/reels/accounts.json` 의 `"source"` 값 하나로 바꿉니다.**
+
+| source | 어디서 | 필요한 것 |
+|---|---|---|
+| `"timeto"` (지금 기본) | 타임투 공유 순위판 전체(최근 90일, 약 1,000개) | 이 맥의 `~/Desktop/타임투-직원-배포-2026-12-03/2. 직원 코드.txt` (실행할 때만 읽음, 저장소·로그·Vercel 에 안 남김) |
+| `"instagram"` | `accounts` 목록 계정들을 Aside 로 인스타에서 직접 (사진 게시물 수집과 같은 아침 실행에서 이어서) | Aside 에 인스타 로그인 |
+
+- 인스타가 '사람인지 확인' 화면을 띄우면 두 수집기 모두 **바로 멈추고 기존 데이터를 그대로 둡니다** (카드뉴스 수집기는 종료 코드 2 → 재시도 안 함, 하루 실행 전체는 계속).
+- 썸네일은 인스타 CDN 주소가 며칠 뒤 만료되므로 수집할 때 webp 로 받아 둡니다 (한 번 받은 건 다시 안 받고, 목록에서 빠지면 지움).
+
+### 릴스 영상 받기
+
+`lib/instagram.ts` 의 `extractReel` 은 ① 로그인 없는 게시물 쿼리(`PolarisLoggedOutDesktopWWWPostRootContentQuery`, yt-dlp 와 같은 방식 — 음악 릴스도 소리 포함 mp4)
+② 임베드 페이지 ③ GraphQL ④ r.jina.ai 순서로 시도합니다. 그래도 안 되면 화면에서 '영상 파일 직접 올리기'를 안내합니다.
 
 # 카드뉴스 각색기 (쿠팡파트너스용)
 
