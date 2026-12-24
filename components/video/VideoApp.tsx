@@ -4,10 +4,12 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { DIRTY_ATTR } from "@/components/SiteNav";
-import { analyzeVideo, loadVideo, postJson, type Box, type Overlay } from "@/lib/shortform/client";
+import { analyzeVideo, loadVideo, postJson, textCoverage, type Box, type Overlay } from "@/lib/shortform/client";
 import { decodeClips, fitLines, renderVideo } from "@/lib/video/render";
 import { concatVideos, sourceThumb } from "@/lib/video/concat";
-import { CTA_SECONDS, VOICES, rankFound, type FoundVideo, type Line, type SearchTerms, type VideoPlan } from "@/lib/video/shared";
+import { CTA_SECONDS, VOICES, rankFound, readableLines, type FoundVideo, type Line, type SearchTerms, type VideoPlan } from "@/lib/video/shared";
+import { allVideoTemplates, loadActiveVideoTemplate, loadWatermark, prefillWatermark, saveActiveVideoTemplate, saveWatermark, type VideoTemplate } from "@/lib/video/style";
+import { loadFonts } from "@/lib/webfonts";
 import ProgressPanel, { useProgress, type ProgressConfig } from "@/components/ProgressPanel";
 
 type StepKey = "fetch" | "look" | "terms" | "search" | "download" | "join" | "analyze" | "script" | "voice" | "render" | "finish";
@@ -48,14 +50,16 @@ const SEARCH: { key: string; label: string; langs: ("ko" | "zh" | "en")[]; url: 
   { key: "xhs", label: "샤오홍슈", langs: ["zh"], url: (q) => `https://www.xiaohongshu.com/search_result?keyword=${encodeURIComponent(q)}&type=51` },
   { key: "douyin", label: "도우인", langs: ["zh"], url: (q) => `https://www.douyin.com/search/${encodeURIComponent(q)}?type=video` },
 ];
-const OPT_KEY = "video.options.v1";
+const OPT_KEY = "video.options.v2"; // v2: 기본 댓글 키워드 '나도'
 type Options = { keyword: string; voice: string; narration: boolean; ad: boolean; autoPick: boolean };
-const DEFAULT_OPT: Options = { keyword: "", voice: "coral", narration: true, ad: true, autoPick: true };
+const DEFAULT_OPT: Options = { keyword: "나도", voice: "coral", narration: true, ad: true, autoPick: true };
 /** 자동으로 고르는 소스 수 */
 const AUTO_PICK = 3;
+/** 박힌 글자가 이보다 많으면(화면 넓이×시간 비율) '글자 많은 영상'으로 보고 뒤로 보낸다 */
+const TEXT_HEAVY = 0.05;
 
 /** 소스 찾기에서 넣은 영상 하나 */
-type Src = { id: string; src: string; name: string; thumb: string; duration: number };
+type Src = { id: string; src: string; name: string; thumb: string; duration: number; text?: number; size?: string };
 
 type Made = {
   src: string;
@@ -95,11 +99,26 @@ export default function VideoApp() {
   const [running, setRunning] = useState(false);
   const [copied, setCopied] = useState(false);
   const started = useRef(false);
+  // 디자인 템플릿 + 워터마크 (영상 디자인 템플릿 탭과 같은 저장소)
+  const [tpls, setTpls] = useState<VideoTemplate[]>([]);
+  const [tplId, setTplId] = useState("");
+  const [wmText, setWmText] = useState("");
+  useEffect(() => {
+    setTpls(allVideoTemplates());
+    setTplId(loadActiveVideoTemplate().id);
+    setWmText(loadWatermark().text);
+    prefillWatermark().then((t) => t && setWmText(t));
+  }, []);
 
   useEffect(() => {
     try {
       const s = JSON.parse(localStorage.getItem(OPT_KEY) || "null");
       if (s) setOpt({ ...DEFAULT_OPT, ...s });
+      else {
+        // 예전 설정(v1)을 이어받되, 비어 있던 댓글 키워드는 새 기본('나도')으로
+        const old = JSON.parse(localStorage.getItem("video.options.v1") || "null");
+        if (old) setOpt({ ...DEFAULT_OPT, ...old, keyword: old.keyword || DEFAULT_OPT.keyword });
+      }
     } catch {}
   }, []);
   const setO = (p: Partial<Options>) =>
@@ -230,21 +249,31 @@ export default function VideoApp() {
       }
 
       let narration: { lines: Line[]; clips: AudioBuffer[] } | null = null;
-      let lines = plan.lines;
+      // 목소리를 끄고 만들면 자막은 읽는 속도에 맞춰 보여 준다
+      let lines = opt.narration ? plan.lines : readableLines(plan.lines, duration);
       if (opt.narration) {
         go("voice");
-        const { audio } = await postJson<{ audio: string[] }>("/api/video/tts", { lines: lines.map((l) => l.text), voice: opt.voice });
+        // 마지막 댓글 안내(CTA)도 목소리로 읽는다
+        const { audio } = await postJson<{ audio: string[] }>("/api/video/tts", { lines: [...lines.map((l) => l.text), plan.cta], voice: opt.voice });
         prog.tick("voice", 0.8);
-        const clips = audio.every(Boolean) ? await decodeClips(audio) : [];
-        if (clips.length) {
-          lines = fitLines(lines, clips, duration, CTA_SECONDS);
-          narration = { lines, clips };
+        const all = audio.every(Boolean) ? await decodeClips(audio) : [];
+        if (all.length) {
+          const ctaClip = all.pop()!;
+          lines = fitLines(lines, all, duration, CTA_SECONDS);
+          const lastEnd = lines.length ? lines[lines.length - 1].end : 0;
+          const ctaStart = Math.min(Math.max(0, duration - 1), Math.max(duration - CTA_SECONDS, lastEnd + 0.05));
+          narration = { lines: [...lines, { text: plan.cta, start: ctaStart, end: duration }], clips: [...all, ctaClip] };
         }
         prog.set("voice", "done");
       }
 
       go("render");
-      const overlay: Overlay = { hook: plan.hook, subtitles: lines, cta: plan.cta, ad: opt.ad, boxes };
+      // 고른 디자인 템플릿 그대로 (글꼴을 먼저 받아 둬야 캔버스에 제대로 그려진다)
+      const tpl = loadActiveVideoTemplate();
+      await loadFonts([tpl.hook, tpl.sub, tpl.cta].map((x) => ({ id: x.font, w: x.weight })).concat([{ id: tpl.wm.font, w: 700 }]), `${plan.hook.join(" ")} ${plan.cta} @`).catch(() => {});
+      const wm = loadWatermark();
+      const wmLogo = wm.logo ? await loadImage(wm.logo).catch(() => null) : null;
+      const overlay: Overlay = { hook: plan.hook, subtitles: lines, cta: plan.cta, ad: opt.ad, boxes, tpl, wmText: wm.text, wmLogo };
       const { blob, ext } = await renderVideo(src, overlay, narration, (f) => prog.tick("render", f));
       prog.set("render", "done");
 
@@ -264,8 +293,17 @@ export default function VideoApp() {
   };
 
   /** 찾은 틱톡 영상 하나 받기 → 소스 (세로 영상만) */
-  const fetchFound = async (f: FoundVideo, onFrac: (x: number) => void): Promise<Src | null> => {
-    const res = await fetch(`/api/video/file?u=${encodeURIComponent(f.play)}`);
+  /** 이 브라우저가 HEVC(H.265) 영상을 재생할 수 있는지 — 틱톡 고화질판(hdplay)이 대개 HEVC */
+  const canHevc = () => {
+    try {
+      return !!document.createElement("video").canPlayType('video/mp4; codecs="hvc1.1.6.L93.B0"');
+    } catch {
+      return false;
+    }
+  };
+  /** 주소 하나 받기 → blob 주소 (받은 만큼 실제 %) */
+  const pull = async (u: string, onFrac: (x: number) => void): Promise<string | null> => {
+    const res = await fetch(`/api/video/file?u=${encodeURIComponent(u)}`);
     if (!res.ok || !res.body) return null;
     const total = Number(res.headers.get("content-length") || 0);
     const reader = res.body.getReader();
@@ -278,19 +316,35 @@ export default function VideoApp() {
       got += value.length;
       if (total) onFrac(Math.min(1, got / total));
     }
-    const src = URL.createObjectURL(new Blob(parts as BlobPart[], { type: "video/mp4" }));
-    try {
-      const v = await loadVideo(src);
-      const vertical = v.videoHeight >= v.videoWidth * 0.9;
-      v.removeAttribute("src");
-      v.load();
-      if (!vertical) throw new Error("가로 영상");
-      const { thumb, duration } = await sourceThumb(src);
-      return { id: `tt-${f.id}`, src, name: f.title || `틱톡 @${f.author}`, thumb, duration };
-    } catch {
-      URL.revokeObjectURL(src);
-      return null;
+    return URL.createObjectURL(new Blob(parts as BlobPart[], { type: "video/mp4" }));
+  };
+  /** 찾은 틱톡 영상 하나 받기 → 소스. 고화질판(있고 재생되면) 먼저, 세로 영상만, 박힌 글자 양도 잰다 */
+  const fetchFound = async (f: FoundVideo, onFrac: (x: number) => void): Promise<Src | null> => {
+    const urls: string[] = [];
+    if (canHevc()) {
+      const hd = await postJson<{ hdplay: string | null }>("/api/video/hd", { url: f.url }).catch(() => null);
+      if (hd?.hdplay) urls.push(hd.hdplay);
     }
+    urls.push(f.play);
+    for (const u of urls) {
+      const src = await pull(u, onFrac).catch(() => null);
+      if (!src) continue;
+      try {
+        const v = await loadVideo(src);
+        if (!v.videoWidth) throw new Error("재생 불가");
+        const vertical = v.videoHeight >= v.videoWidth * 0.9;
+        if (!vertical) throw new Error("가로 영상");
+        const size = `${v.videoWidth}×${v.videoHeight}`;
+        const text = await textCoverage(v);
+        v.removeAttribute("src");
+        v.load();
+        const { thumb, duration } = await sourceThumb(src);
+        return { id: `tt-${f.id}`, src, name: f.title || `틱톡 @${f.author}`, thumb, duration, text, size };
+      } catch {
+        URL.revokeObjectURL(src);
+      }
+    }
+    return null;
   };
 
   /**
@@ -348,15 +402,21 @@ export default function VideoApp() {
 
       // 위에서부터 세로 영상 AUTO_PICK 개 받기 (안 되는 건 건너뛰고 다음 것)
       go("download");
+      // 글자가 화면을 많이 덮은 영상(제품 설명 글 범벅)은 뒤로 — 깨끗한 영상이 모자랄 때만 쓴다 (쓰면 그 글자 자리는 흐리게 지워진다)
       const want = Math.min(AUTO_PICK, ranked.length);
-      const got: Src[] = [];
-      for (const f of ranked.slice(0, want + 5)) {
-        if (got.length >= want) break;
-        const k = got.length;
-        prog.tick("download", k / want, `영상 받는 중 ${k + 1}/${want}`);
-        const s = await fetchFound(f, (x) => prog.tick("download", (k + x) / want)).catch(() => null);
-        if (s) got.push(s);
+      const clean: Src[] = [];
+      const busy: Src[] = [];
+      const tries = ranked.slice(0, want + 6);
+      for (let k = 0; k < tries.length && clean.length < want; k++) {
+        const have = Math.min(want, clean.length);
+        prog.tick("download", have / want, `영상 받는 중 ${have + 1}/${want}${k >= want ? " (글자 많은 영상은 건너뛰는 중)" : ""}`);
+        const s = await fetchFound(tries[k], (x) => prog.tick("download", (have + x) / want)).catch(() => null);
+        if (!s) continue;
+        ((s.text ?? 0) > TEXT_HEAVY ? busy : clean).push(s);
       }
+      busy.sort((a, b) => (a.text ?? 0) - (b.text ?? 0));
+      const got = [...clean, ...busy].slice(0, want);
+      [...clean, ...busy].slice(want).forEach((x) => URL.revokeObjectURL(x.src));
       if (!got.length) throw new Error("찾은 영상을 받지 못했어요.");
       prog.set("download", "done");
       sources.forEach((x) => URL.revokeObjectURL(x.src));
@@ -541,8 +601,39 @@ export default function VideoApp() {
       <summary>설정 (한 번 정하면 계속 그대로)</summary>
       <div className="vd-opts">
         <label>
-          <span>댓글 키워드 (선택)</span>
-          <input value={opt.keyword} maxLength={20} placeholder="예: 정보" onChange={(e) => setO({ keyword: e.target.value })} />
+          <span>댓글 키워드 (마지막 안내: 댓글에 &apos;{opt.keyword.trim() || "나도"}&apos; 남겨주세요)</span>
+          <input value={opt.keyword} maxLength={20} placeholder="나도" onChange={(e) => setO({ keyword: e.target.value })} />
+        </label>
+        <label>
+          <span>
+            디자인 템플릿 (<Link href="/video/templates">템플릿 꾸미기 →</Link>)
+          </span>
+          <select
+            value={tplId}
+            onChange={(e) => {
+              setTplId(e.target.value);
+              saveActiveVideoTemplate(e.target.value);
+            }}
+          >
+            {tpls.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.builtin ? t.name : `⭐ ${t.name}`}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          <span>워터마크 (내 아이디)</span>
+          <input
+            type="text"
+            value={wmText}
+            maxLength={30}
+            placeholder="@내아이디"
+            onChange={(e) => {
+              setWmText(e.target.value);
+              saveWatermark({ text: e.target.value });
+            }}
+          />
         </label>
         <label>
           <span>AI 목소리</span>
@@ -555,7 +646,7 @@ export default function VideoApp() {
           </select>
         </label>
         <label className="vd-check">
-          <input type="checkbox" checked={opt.narration} onChange={(e) => setO({ narration: e.target.checked })} /> AI 목소리 넣기 (끄면 원본 소리 + 새 자막만)
+          <input type="checkbox" checked={opt.narration} onChange={(e) => setO({ narration: e.target.checked })} /> AI 목소리 넣기 (원본 소리는 항상 빠지고 이 목소리만 들어가요. 끄면 소리 없는 영상)
         </label>
         <label className="vd-check">
           <input type="checkbox" checked={opt.ad} onChange={(e) => setO({ ad: e.target.checked })} /> 영상에 [광고] 표시
@@ -813,6 +904,8 @@ export default function VideoApp() {
           <h1>각색이 끝났어요!</h1>
           <p className="lead">
             완성본을 확인하고 자막·대본만 고치면 돼요. 다 됐으면 아래 초록 버튼을 누르세요.
+            <br />
+            {opt.narration ? "🔈 원본 소리는 빠지고 AI 목소리만 들어가요. 인스타에서 음악을 더해 보세요." : "🔇 소리 없이 나와요. 인스타에서 음악을 더해 보세요."}
           </p>
           {error && <div className="notice notice-error" role="alert">{error}</div>}
 
@@ -873,15 +966,19 @@ export default function VideoApp() {
 }
 
 function ScriptEditor({ plan, onChange }: { plan: VideoPlan; onChange: (p: VideoPlan) => void }) {
-  const setLine = (i: number, text: string) => onChange({ ...plan, lines: plan.lines.map((l, j) => (j === i ? { ...l, text } : l)) });
+  const setLines = (lines: Line[]) => onChange({ ...plan, lines: [...lines].sort((x, y) => x.start - y.start) });
+  const setLine = (i: number, p: Partial<Line>) => onChange({ ...plan, lines: plan.lines.map((l, j) => (j === i ? { ...l, ...p } : l)) });
+  const num = (v: string) => Math.max(0, Math.round((parseFloat(v) || 0) * 10) / 10);
   return (
     <div className="vd-editor">
       <label className="sf-field">
-        <span>상단 제목</span>
+        <span>상단 카피 (두 줄까지 — 둘째 줄은 템플릿 강조색)</span>
         {[0, 1].map((i) => (
           <input
             key={i}
+            type="text"
             value={plan.hook[i] ?? ""}
+            placeholder={i === 0 ? "첫 줄" : "둘째 줄 (선택)"}
             onChange={(e) => {
               const hook = [plan.hook[0] ?? "", plan.hook[1] ?? ""];
               hook[i] = e.target.value;
@@ -891,14 +988,42 @@ function ScriptEditor({ plan, onChange }: { plan: VideoPlan; onChange: (p: Video
         ))}
       </label>
       <div className="sf-field">
-        <span>내레이션 · 자막 (AI 목소리가 이대로 읽어요)</span>
+        <span>자막 한 줄씩 (시작·끝 초 — 목소리를 켜면 AI 가 이대로 읽어요)</span>
         {plan.lines.map((l, i) => (
-          <div key={i} className="vd-line">
-            <em>{l.start.toFixed(1)}초</em>
-            <input value={l.text} onChange={(e) => setLine(i, e.target.value)} />
+          <div key={i} className="vd-line vd-line-timed">
+            <input type="number" step={0.1} min={0} value={+l.start.toFixed(1)} aria-label="시작 초" onChange={(e) => setLine(i, { start: num(e.target.value) })} onBlur={() => setLines(plan.lines)} />
+            <input type="number" step={0.1} min={0} value={+l.end.toFixed(1)} aria-label="끝 초" onChange={(e) => setLine(i, { end: num(e.target.value) })} />
+            <input type="text" value={l.text} onChange={(e) => setLine(i, { text: e.target.value })} />
+            <button type="button" className="btn btn-secondary btn-sm" aria-label="이 줄 지우기" onClick={() => setLines(plan.lines.filter((_, j) => j !== i))}>
+              ✕
+            </button>
           </div>
         ))}
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          onClick={() => {
+            const last = plan.lines[plan.lines.length - 1];
+            const start = last ? +(last.end || last.start + 2).toFixed(1) : 0;
+            setLines([...plan.lines, { text: "", start, end: +(start + 2).toFixed(1) }]);
+          }}
+        >
+          ＋ 자막 줄 추가
+        </button>
       </div>
+      <label className="sf-field">
+        <span>마지막 댓글 안내</span>
+        <input type="text" value={plan.cta} onChange={(e) => onChange({ ...plan, cta: e.target.value })} />
+      </label>
     </div>
   );
+}
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const i = new Image();
+    i.onload = () => resolve(i);
+    i.onerror = reject;
+    i.src = src;
+  });
 }

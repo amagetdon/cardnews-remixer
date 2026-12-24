@@ -13,6 +13,7 @@ const TABS = [
 const VIDEO_TABS = [
   { href: "/video", label: "영상 콘텐츠 만들기" },
   { href: "/video/hot", label: "인기 게시물" },
+  { href: "/video/templates", label: "디자인 템플릿" },
 ];
 // 자동 DM 쪽 탭
 const AUTODM_TABS = [{ href: "/autodm", label: "자동 DM" }];
