@@ -12,7 +12,7 @@ export const SILENCE = { ratio: 0.03, minSilence: 0.14, pad: 0.03, win: 0.01 };
 /** 줄 사이 틈, 줄 안 조각 사이 틈, 끝 여유 */
 export const GAP = { line: 0.06, inner: 0.03, ctaTail: 0.4 };
 export const DEFAULT_SPEED = 1.2;
-export const SPEEDS = [1.0, 1.1, 1.2, 1.3, 1.4, 1.5];
+export const SPEEDS = [0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5];
 
 /** 10ms 창 RMS */
 function envelope(x: Float32Array, rate: number, win = SILENCE.win): Float32Array {
