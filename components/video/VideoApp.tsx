@@ -7,6 +7,7 @@ import { DIRTY_ATTR } from "@/components/SiteNav";
 import { analyzeVideo, loadVideo, postJson, textCoverage, type Box, type Overlay } from "@/lib/shortform/client";
 import { decodeClips, fitLines, renderVideo } from "@/lib/video/render";
 import { concatVideos, sourceThumb } from "@/lib/video/concat";
+import { canClean, cleanVideo } from "@/lib/video/clean";
 import { CTA_SECONDS, VOICES, rankFound, readableLines, type FoundVideo, type Line, type SearchTerms, type VideoPlan } from "@/lib/video/shared";
 import {
   AD_OFF_NOTICE,
@@ -29,16 +30,17 @@ import { fits, maxCharsFor, splitTimed } from "@/lib/video/oneline";
 import { loadFonts } from "@/lib/webfonts";
 import ProgressPanel, { useProgress, type ProgressConfig } from "@/components/ProgressPanel";
 
-type StepKey = "fetch" | "look" | "terms" | "search" | "download" | "join" | "analyze" | "script" | "voice" | "render" | "finish";
+type StepKey = "fetch" | "look" | "terms" | "search" | "download" | "clean" | "join" | "analyze" | "script" | "voice" | "render" | "finish";
 /** 영상 각색 단계 — 사진 만들기와 같은 '만드는 중' 화면. weight=전체 %에서 몫, expect=보통 걸리는 초(서버 기다리는 단계만 씀) */
 const VIDEO_PROGRESS: ProgressConfig<StepKey> = {
-  order: ["fetch", "look", "terms", "search", "download", "join", "analyze", "script", "voice", "render", "finish"],
+  order: ["fetch", "look", "terms", "search", "download", "clean", "join", "analyze", "script", "voice", "render", "finish"],
   meta: {
     fetch: { label: "영상 가져오기", doing: "인스타그램에서 원본 영상을 내려받는 중", title: "영상을 가져오고 있어요", weight: 12, expect: 0 },
     look: { label: "원본 살펴보기", doing: "원본 장면을 보고 어떤 제품인지 살피는 중", title: "원본을 살펴보고 있어요", weight: 6, expect: 0 },
     terms: { label: "검색어 만들기", doing: "제품을 알아보고 한국어·중국어·영어 검색어를 만드는 중", title: "검색어를 만들고 있어요", weight: 6, expect: 10 },
     search: { label: "틱톡에서 소스 찾기", doing: "같은 제품을 찍은 틱톡 영상을 찾는 중", title: "같은 제품 영상을 찾고 있어요", weight: 10, expect: 4 },
     download: { label: "소스 받기", doing: "잘 나온 영상을 골라 내려받는 중", title: "소스 영상을 받고 있어요", weight: 12, expect: 0 },
+    clean: { label: "원본 글자 지우기", doing: "소스 영상에 박힌 글자·자막·워터마크를 AI 로 지우는 중", title: "원본 글자·워터마크를 지우고 있어요", weight: 40, expect: 0 },
     join: { label: "소스 이어 붙이기", doing: "고른 소스 영상을 순서대로 이어 붙이는 중 (영상 길이만큼 걸려요)", title: "소스를 이어 붙이고 있어요", weight: 20, expect: 0 },
     analyze: { label: "영상 분석", doing: "장면을 살펴보고 원본 글자 자리를 찾는 중", title: "영상을 분석하고 있어요", weight: 12, expect: 0 },
     script: { label: "새 대본 쓰기", doing: "장면에 맞춰 새 대본·자막을 쓰는 중", title: "새 대본을 쓰고 있어요", weight: 20, expect: 15 },
@@ -51,6 +53,7 @@ const VIDEO_PROGRESS: ProgressConfig<StepKey> = {
 const FIX: Record<StepKey, string> = {
   fetch: "링크가 맞는지, 공개 계정의 릴스인지 확인해 주세요. 계속 안 되면 '영상 파일 직접 올리기'로 올려 주세요.",
   analyze: "영상 파일이 깨졌거나 너무 길 수 있어요. 90초 이하의 다른 영상으로 다시 해 주세요.",
+  clean: "만드는 동안 이 탭을 켜 두세요. 계속 안 되면 설정에서 '원본 글자·워터마크 자동으로 지우기'를 끄고 다시 해 보세요.",
   join: "만드는 동안 이 탭을 켜 두세요. 계속 안 되면 소스를 하나만 골라 보세요.",
   look: "영상 파일이 깨졌을 수 있어요. 다른 릴스로 다시 해 주세요.",
   search: "같은 제품 영상을 못 찾았어요. '소스 직접 고르기'에서 검색어를 고치거나 영상을 직접 올려 주세요.",
@@ -68,8 +71,8 @@ const SEARCH: { key: string; label: string; langs: ("ko" | "zh" | "en")[]; url: 
   { key: "douyin", label: "도우인", langs: ["zh"], url: (q) => `https://www.douyin.com/search/${encodeURIComponent(q)}?type=video` },
 ];
 const OPT_KEY = "video.options.v2"; // v2: 기본 댓글 키워드 '나도'
-type Options = { keyword: string; voice: string; narration: boolean; ad: boolean; autoPick: boolean; captionAd: boolean };
-const DEFAULT_OPT: Options = { keyword: "나도", voice: "coral", narration: true, ad: true, autoPick: true, captionAd: true };
+type Options = { keyword: string; voice: string; narration: boolean; ad: boolean; autoPick: boolean; captionAd: boolean; clean: boolean };
+const DEFAULT_OPT: Options = { keyword: "나도", voice: "coral", narration: true, ad: true, autoPick: true, captionAd: true, clean: true };
 /** 자동으로 고르는 소스 수 */
 const AUTO_PICK = 3;
 /** 박힌 글자가 이보다 많으면(화면 넓이×시간 비율) '글자 많은 영상'으로 보고 뒤로 보낸다 */
@@ -216,18 +219,23 @@ export default function VideoApp() {
     setShowProg(true);
     if (!cont?.continued) window.scrollTo({ top: 0, behavior: "smooth" });
     const voice = opt.narration ? "wait" : "skip";
+    // 소스 영상에 박힌 글자·워터마크 지우기 (설정, 기본 켬) — WebGPU 가 되는 브라우저에서만
+    const doClean = !!fromSources && !again && opt.clean !== false && (await canClean());
+    const multi = !!fromSources && fromSources.length > 1;
+    const first: StepKey = doClean ? "clean" : multi ? "join" : "analyze";
     if (cont?.continued && fromSources) {
       // 자동 소스 찾기에서 이어서 — 앞 단계(가져오기~받기)는 이미 끝났다
-      prog.set("join", fromSources.length > 1 ? "run" : "skip");
-      prog.set("analyze", fromSources.length > 1 ? "wait" : "run");
+      prog.set("clean", doClean ? "run" : "skip");
+      prog.set("join", multi ? (first === "join" ? "run" : "wait") : "skip");
+      prog.set("analyze", first === "analyze" ? "run" : "wait");
     } else prog.begin(
       again
-        ? { fetch: "done", look: "skip", terms: "skip", search: "skip", download: "skip", join: "skip", analyze: "done", script: "done", voice: opt.narration ? "run" : "skip", render: opt.narration ? "wait" : "run", finish: "wait" }
+        ? { fetch: "done", look: "skip", terms: "skip", search: "skip", download: "skip", clean: "skip", join: "skip", analyze: "done", script: "done", voice: opt.narration ? "run" : "skip", render: opt.narration ? "wait" : "run", finish: "wait" }
         : fromSources
-          ? { fetch: "skip", look: "skip", terms: "skip", search: "skip", download: "skip", join: fromSources.length > 1 ? "run" : "skip", analyze: fromSources.length > 1 ? "wait" : "run", script: "wait", voice, render: "wait", finish: "wait" }
-          : { fetch: "run", look: "skip", terms: "skip", search: "skip", download: "skip", join: "skip", analyze: "wait", script: "wait", voice, render: "wait", finish: "wait" },
+          ? { fetch: "skip", look: "skip", terms: "skip", search: "skip", download: "skip", clean: doClean ? "run" : "skip", join: multi ? (first === "join" ? "run" : "wait") : "skip", analyze: first === "analyze" ? "run" : "wait", script: "wait", voice, render: "wait", finish: "wait" }
+          : { fetch: "run", look: "skip", terms: "skip", search: "skip", download: "skip", clean: "skip", join: "skip", analyze: "wait", script: "wait", voice, render: "wait", finish: "wait" },
     );
-    let at: StepKey = again ? (opt.narration ? "voice" : "render") : fromSources ? (fromSources.length > 1 ? "join" : "analyze") : "fetch";
+    let at: StepKey = again ? (opt.narration ? "voice" : "render") : fromSources ? first : "fetch";
     const go = (k: StepKey) => {
       at = k;
       prog.set(k, "run");
@@ -241,10 +249,24 @@ export default function VideoApp() {
         setMade(null);
         let caption = "";
         if (fromSources) {
-          if (fromSources.length > 1) {
-            src = await concatVideos(fromSources.map((x) => x.src), cont?.maxSec ?? 90, (f) => prog.tick("join", f), cont?.perSec);
+          let srcs = fromSources.map((x) => x.src);
+          if (doClean) {
+            // 소스마다 쓰는 길이만큼만 지운다 (이어 붙일 때 그 앞부분만 쓰니까)
+            const per = Math.min(cont?.perSec ?? 90, cont?.maxSec ?? 90) + 0.3;
+            const cleaned: string[] = [];
+            for (let k = 0; k < srcs.length; k++) {
+              const r = await cleanVideo(srcs[k], per, (f, note) => prog.tick("clean", (k + f) / srcs.length, `${note}${srcs.length > 1 ? ` (영상 ${k + 1}/${srcs.length})` : ""}`));
+              cleaned.push(r.src);
+              console.info("[clean]", k, `${r.frames}프레임`, `${r.seconds.toFixed(1)}초`);
+            }
+            srcs = cleaned;
+            prog.set("clean", "done");
+            if (multi) go("join");
+          }
+          if (multi) {
+            src = await concatVideos(srcs, cont?.maxSec ?? 90, (f) => prog.tick("join", f), cont?.perSec);
             prog.set("join", "done");
-          } else src = fromSources[0].src;
+          } else src = srcs[0];
           caption = cont?.caption ?? ref?.caption ?? "";
         } else if (mode === "manual" && file) {
           src = URL.createObjectURL(file);
@@ -395,7 +417,9 @@ export default function VideoApp() {
     if (made) URL.revokeObjectURL(made.url);
     setMade(null);
     const voice = opt.narration ? "wait" : "skip";
-    const tail = opt.autoPick ? { join: "wait", analyze: "wait", script: "wait", voice, render: "wait", finish: "wait" } : { join: "skip", analyze: "skip", script: "skip", voice: "skip", render: "skip", finish: "skip" };
+    const tail = opt.autoPick
+      ? { clean: opt.clean !== false ? "wait" : "skip", join: "wait", analyze: "wait", script: "wait", voice, render: "wait", finish: "wait" }
+      : { clean: "skip", join: "skip", analyze: "skip", script: "skip", voice: "skip", render: "skip", finish: "skip" };
     prog.begin({ fetch: "run", look: "wait", terms: "wait", search: "wait", download: "wait", ...tail } as Record<StepKey, "wait" | "run" | "skip">);
     let at: StepKey = "fetch";
     const go = (k: StepKey) => {
@@ -447,7 +471,8 @@ export default function VideoApp() {
         prog.tick("download", have / want, `영상 받는 중 ${have + 1}/${want}${k >= want ? " (글자 많은 영상은 건너뛰는 중)" : ""}`);
         const s = await fetchFound(tries[k], (x) => prog.tick("download", (have + x) / want)).catch(() => null);
         if (!s) continue;
-        ((s.text ?? 0) > TEXT_HEAVY ? busy : clean).push(s);
+        // 글자 지우기를 켜 두면 글자 많은 영상도 그대로 쓴다 (지우니까) — 거르기는 끈 때만
+        (opt.clean === false && (s.text ?? 0) > TEXT_HEAVY ? busy : clean).push(s);
       }
       busy.sort((a, b) => (a.text ?? 0) - (b.text ?? 0));
       const got = [...clean, ...busy].slice(0, want);
@@ -591,7 +616,7 @@ export default function VideoApp() {
   // 결과 화면 '다시 각색하기' — 소스로 만든 거면 같은 소스로 새 대본
   const retryMade = () => (lastRun.current === "make" ? start() : startSources());
   const retry = () => {
-    const after = failAt && ["join", "analyze", "script", "voice", "render", "finish"].includes(failAt);
+    const after = failAt && ["clean", "join", "analyze", "script", "voice", "render", "finish"].includes(failAt);
     if ((lastRun.current === "auto" || lastRun.current === "sources") && after && picked.length) return startSources();
     return lastRun.current === "auto" ? startFind() : lastRun.current === "sources" ? startSources() : start();
   };
@@ -705,6 +730,9 @@ export default function VideoApp() {
         </label>
         <label className="vd-check">
           <input type="checkbox" checked={opt.autoPick !== false} onChange={(e) => setO({ autoPick: e.target.checked })} /> 소스 자동으로 골라 끝까지 만들기 (끄면 받은 뒤 직접 고르기)
+        </label>
+        <label className="vd-check">
+          <input type="checkbox" checked={opt.clean !== false} onChange={(e) => setO({ clean: e.target.checked })} /> 소스 영상의 원본 글자·자막·워터마크 자동으로 지우기 (크롬·엣지 PC, 처음 한 번 30MB 받기)
         </label>
       </div>
     </details>
