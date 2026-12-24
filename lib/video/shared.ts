@@ -1,0 +1,27 @@
+/** 영상 만들기 — 화면·서버 공통 (서버 전용 openai 를 부르지 않는 것만) */
+export type Line = { start: number; end: number; text: string };
+export type VideoPlan = { hook: string[]; lines: Line[]; caption: string; cta: string };
+
+export const CTA_SECONDS = 2.5;
+
+export function ctaText(keyword: string) {
+  return keyword ? `댓글에 '${keyword}' 남겨주세요` : "제품 정보는 프로필 링크에 있어요";
+}
+
+/** 줄마다 끝 시각 = 다음 줄 시작 (마지막 줄은 CTA 전까지) */
+export function withEnds(lines: { start: number; text: string }[], duration: number): Line[] {
+  const last = Math.max(1, duration - CTA_SECONDS);
+  const s = lines
+    .map((l) => ({ start: Math.max(0, Math.min(last - 0.5, Number(l.start) || 0)), text: String(l.text || "").trim() }))
+    .filter((l) => l.text)
+    .sort((a, b) => a.start - b.start);
+  return s.map((l, i) => ({ ...l, end: i + 1 < s.length ? Math.max(l.start + 0.6, s[i + 1].start) : last }));
+}
+
+/** 목소리 (OpenAI TTS, 이용자 본인 키) */
+export const VOICES = [
+  { id: "coral", label: "밝은 여자 목소리" },
+  { id: "nova", label: "차분한 여자 목소리" },
+  { id: "ash", label: "남자 목소리" },
+] as const;
+export type VoiceId = (typeof VOICES)[number]["id"];

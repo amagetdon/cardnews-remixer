@@ -1,0 +1,202 @@
+// 인기 영상(쇼핑 릴스) 수집기 — Aside 브라우저(인스타 로그인 상태)로 계정별 최근 릴스의 조회수·좋아요·댓글을 모은다.
+//
+// 인기 카드뉴스 수집(scripts/hot/aside-collect.mjs)과 같은 방식: 이 맥에서 매일 아침 aside-run.sh 가 실행.
+// 인스타 내부 API(clips/user)를 로그인한 탭 안에서 불러 릴스 목록을 한 번에 받는다 (격자 마우스 올리기보다 빠르고 정확).
+// 결과는 reels-data 브랜치에 reels.json + thumbs/<code>.webp 로 올린다 (사이트는 10분 안에 반영).
+//
+// 계정 목록: scripts/reels/accounts.json (GitHub main 기준, 고치면 다음 실행부터 반영)
+// AI 를 쓰지 않는 스크립트 조종(aside repl)이라 Aside 크레딧이 들지 않는다.
+//
+// 사용: node scripts/reels/aside-collect-reels.mjs            (수집 + 업로드)
+//       node scripts/reels/aside-collect-reels.mjs --no-push  (수집만)
+//       REELS_ACCOUNTS=a,b node scripts/reels/aside-collect-reels.mjs --no-push  (일부 계정만 시험)
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const HOME = os.homedir();
+const BASE = process.env.HOT_BASE || path.join(HOME, ".cardnews-hot");
+const OUT = path.join(BASE, "reels-data");
+const ASIDE = process.env.ASIDE_BIN || path.join(HOME, ".local/bin/aside");
+const REPO = process.env.HOT_DATA_REPO || "amagetdon/cardnews-remixer";
+const BRANCH = "reels-data";
+const PER_ACCOUNT = Number(process.env.REELS_PER_ACCOUNT || 24); // 계정당 최근 릴스 몇 개
+const BATCH = 6; // 한 번의 Aside 실행에서 볼 계정 수 (1회 150초 제한)
+const KEEP_DAYS = 60; // 이보다 오래된 릴스는 목록에서 뺀다
+const PUSH = !process.argv.includes("--no-push");
+
+const log = (...a) => console.log(new Date().toLocaleTimeString("ko-KR"), ...a);
+const sh = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], ...opts });
+
+function repl(code) {
+  const wrapped = `
+let __out;
+try { ${code} } finally { for (const __t of [...tabs]) { try { await closeTab(__t); } catch (e) {} } }
+console.log("@@OUT@@" + JSON.stringify(__out));`;
+  const stdout = execFileSync(ASIDE, ["repl", wrapped], { encoding: "utf8", timeout: 170_000, maxBuffer: 50 * 1024 * 1024 });
+  const line = stdout.split("\n").reverse().find((l) => l.startsWith("@@OUT@@"));
+  if (!line) throw new Error(`Aside 응답을 못 읽었어요: ${stdout.slice(-400)}`);
+  return JSON.parse(line.slice(7));
+}
+
+/**
+ * 계정 여러 개의 최근 릴스 — 로그인한 탭으로 각 계정의 릴스 탭(/계정/reels/)을 열고,
+ * 인스타 화면이 스스로 받아 오는 graphql 응답(clips_connection)을 그대로 읽는다.
+ * (2026-12 기준 clips/user · web_profile_info 내부 API 는 404 로 막힘)
+ */
+export function scrapeReels(accounts) {
+  return repl(`
+const out = {};
+let cur = null;
+const bucket = [];
+await openTab("about:blank");
+page.on("response", async (res) => {
+  try {
+    if (!res.url().includes("/graphql")) return;
+    const t = await res.text();
+    if (t.includes("clips_connection")) bucket.push({ who: cur, t });
+  } catch (e) {}
+});
+const pick = (o, want, d = 0, acc = []) => {
+  if (!o || typeof o !== "object" || d > 40) return acc;
+  if (o.code && o.product_type === "clips") { acc.push(o); return acc; }
+  for (const v of Array.isArray(o) ? o : Object.values(o)) pick(v, want, d + 1, acc);
+  return acc;
+};
+for (const u of ${JSON.stringify(accounts)}) {
+  cur = u;
+  const t0 = Date.now();
+  try {
+    await page.goto("https://www.instagram.com/" + u + "/reels/");
+    await sleep(3500);
+    const gone = await page.evaluate(() => /이용할 수 없습니다|isn't available|페이지를 사용할 수 없습니다/.test(document.title + " " + document.body.innerText.slice(0, 600)));
+    for (let k = 0; k < 3 && !gone; k++) { await page.mouse.wheel(0, 2400); await sleep(1400); }
+    const seen = new Map();
+    for (const b of bucket.filter((x) => x.who === u)) {
+      try {
+        for (const m of pick(JSON.parse(b.t))) {
+          if ((m.user?.username || m.owner?.username || u).toLowerCase() !== u.toLowerCase()) continue;
+          seen.set(m.code, {
+            code: m.code,
+            takenAt: m.taken_at || 0,
+            views: m.play_count ?? m.ig_play_count ?? m.view_count ?? null,
+            likes: null, // 릴스 탭 응답의 like_count 는 믿을 수 없음(늘 3 등) → 안 씀
+            comments: m.comment_count ?? 0,
+            duration: m.video_duration ?? null,
+            caption: (m.caption?.text || "").slice(0, 600),
+            thumbUrl: m.image_versions2?.candidates?.[0]?.url || "",
+          });
+        }
+      } catch (e) {}
+    }
+    out[u] = { gone, items: [...seen.values()].slice(0, ${PER_ACCOUNT}), ms: Date.now() - t0 };
+  } catch (e) { out[u] = { error: String(e).slice(0, 120), items: [] }; }
+}
+__out = out;
+`);
+}
+
+function loadAccounts() {
+  if (process.env.REELS_ACCOUNTS) return process.env.REELS_ACCOUNTS.split(",").map((s) => s.trim()).filter(Boolean);
+  return JSON.parse(fs.readFileSync(path.join(HERE, "accounts.json"), "utf8")).accounts;
+}
+
+function pullData() {
+  fs.rmSync(OUT, { recursive: true, force: true });
+  let exists = true;
+  try {
+    exists = sh("git", ["ls-remote", "--heads", `https://github.com/${REPO}.git`, BRANCH], { timeout: 60_000 }).trim() !== "";
+  } catch (e) {
+    throw new Error(`GitHub 확인 실패 (인터넷 연결 확인): ${String(e.message).slice(0, 150)}`);
+  }
+  if (!exists) return fs.mkdirSync(path.join(OUT, "thumbs"), { recursive: true });
+  sh("git", ["clone", "-q", "--depth", "1", "--branch", BRANCH, `https://github.com/${REPO}.git`, OUT], { timeout: 180_000 });
+  fs.rmSync(path.join(OUT, ".git"), { recursive: true, force: true });
+  fs.mkdirSync(path.join(OUT, "thumbs"), { recursive: true });
+}
+
+function pushData() {
+  fs.writeFileSync(path.join(OUT, "vercel.json"), '{"git":{"deploymentEnabled":false}}');
+  const g = (...a) => sh("git", ["-C", OUT, ...a]);
+  g("init", "-q", "-b", BRANCH);
+  g("add", "-A");
+  g("-c", "user.name=reels-aside", "-c", "user.email=aside@users.noreply.github.com", "commit", "-qm", `인기 영상 데이터 ${new Date().toISOString().slice(0, 16)}Z`);
+  g("push", "-qf", `https://github.com/${REPO}.git`, BRANCH);
+}
+
+async function saveThumb(code, url, sharp) {
+  const file = path.join(OUT, "thumbs", `${code}.webp`);
+  if (fs.existsSync(file) || !url) return fs.existsSync(file);
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return false;
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (sharp) await sharp(buf).resize(360).webp({ quality: 72 }).toFile(file);
+    else fs.writeFileSync(file, buf);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function main() {
+  const accounts = loadAccounts();
+  log(`인기 영상 수집 시작 — 계정 ${accounts.length}개`);
+  pullData();
+  const prevFile = path.join(OUT, "reels.json");
+  const prev = fs.existsSync(prevFile) ? JSON.parse(fs.readFileSync(prevFile, "utf8")) : { reels: {} };
+  const reels = prev.reels || {};
+  const followers = {};
+  let got = 0;
+  for (let i = 0; i < accounts.length; i += BATCH) {
+    const part = accounts.slice(i, i + BATCH);
+    let r = {};
+    try {
+      r = scrapeReels(part);
+    } catch (e) {
+      log(`⚠ ${part.join(",")} 실패: ${e.message.slice(0, 160)}`);
+      continue;
+    }
+    for (const [u, d] of Object.entries(r)) {
+      if (d.followers != null) followers[u] = d.followers;
+      if (d.gone) for (const [c, x] of Object.entries(reels)) if (x.account === u) delete reels[c];
+      for (const it of d.items) {
+        const old = reels[it.code];
+        const hist = old?.hist || [];
+        if (it.views != null) hist.push([Date.now(), it.views]);
+        reels[it.code] = { ...it, account: u, hist: hist.slice(-14), firstSeen: old?.firstSeen || Date.now() };
+        got++;
+      }
+      log(`  @${u}: 릴스 ${d.items.length}개${d.gone ? " (없어진 계정)" : ""}${d.error ? " 오류 " + d.error : ""}`);
+    }
+  }
+  if (!got) throw new Error("릴스를 하나도 못 받았어요 (인스타 로그인 확인). 기존 데이터는 그대로 둠.");
+  // 오래된 것 정리
+  const cutoff = Date.now() / 1000 - KEEP_DAYS * 86400;
+  for (const [c, x] of Object.entries(reels)) if (x.takenAt && x.takenAt < cutoff) delete reels[c];
+
+  let sharp = null;
+  try {
+    const p = process.env.SHARP_PATH || path.join(BASE, "sharp/node_modules/sharp/lib/index.js");
+    sharp = (await import(p)).default;
+  } catch {}
+  for (const [c, x] of Object.entries(reels)) {
+    x.thumb = await saveThumb(c, x.thumbUrl, sharp);
+    delete x.thumbUrl;
+  }
+  fs.writeFileSync(prevFile, JSON.stringify({ updatedAt: new Date().toISOString(), accounts: accounts.map((a) => ({ name: a, followers: followers[a] ?? null })), reels }));
+  log(`릴스 ${Object.keys(reels).length}개 저장`);
+  if (PUSH) {
+    pushData();
+    log("✅ reels-data 브랜치에 올렸어요");
+  } else log(`✅ 수집만 완료 → ${OUT}`);
+}
+
+main().catch((e) => {
+  log("❌", e.message);
+  process.exit(1);
+});

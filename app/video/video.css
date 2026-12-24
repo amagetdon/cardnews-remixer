@@ -1,0 +1,39 @@
+/* 영상 만들기 — 사진 만들기와 같은 카드·버튼, 영상만 세로(9:16) */
+.vd-row { display: flex; gap: 12px; margin: 18px 0 10px; }
+.vd-url { flex: 1 1 auto; width: auto; min-width: 0; min-height: 60px; font-size: 1.08rem; }
+.vd-row .btn-huge { flex: none; width: auto; min-width: 220px; }
+@media (max-width: 720px) {
+  .vd-row { flex-direction: column; }
+  .vd-row .btn-huge { width: 100%; }
+}
+.vd-more { margin: 6px 0; color: var(--muted); }
+.vd-more summary { cursor: pointer; font-size: 0.94rem; padding: 6px 0; }
+.vd-more[open] { color: var(--text); }
+.vd-more input[type="file"] { margin: 10px 10px 0 0; }
+.vd-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; margin: 10px 0 4px; }
+.vd-opts label { display: grid; gap: 6px; font-weight: 700; font-size: 0.93rem; }
+.vd-opts input:not([type="checkbox"]), .vd-opts select { min-height: 46px; }
+.vd-opts .vd-check { display: flex; align-items: center; gap: 8px; font-weight: 600; grid-column: 1 / -1; }
+.vd-check input { width: 20px; height: 20px; accent-color: var(--primary); }
+@media (max-width: 640px) { .vd-opts { grid-template-columns: 1fr; } }
+.vd-result-grid { display: grid; grid-template-columns: minmax(0, 360px) 1fr; gap: 24px; align-items: start; }
+@media (max-width: 760px) { .vd-result-grid { grid-template-columns: 1fr; } }
+.vd-player { width: 100%; aspect-ratio: 9 / 16; border-radius: 14px; background: #000; }
+.vd-side { display: grid; gap: 12px; }
+.vd-caption { width: 100%; }
+.vd-line { display: grid; grid-template-columns: 52px 1fr; gap: 8px; align-items: center; margin-bottom: 6px; }
+.vd-line em { font-style: normal; color: var(--muted); font-size: 0.85rem; }
+.vd-editor { margin: 10px 0; }
+.vd-hot { margin-top: 28px; }
+.vd-hot-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.vd-hot-head h2 { margin: 0 0 4px; }
+.vd-hot-filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.vd-hot-filters select { min-height: 40px; }
+.vd-grid { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+.vd-thumb { aspect-ratio: 9 / 16; }
+@media (hover: none) { .vd-thumb img, .vd-thumb .hot-noimg { aspect-ratio: 9 / 16; } }
+.vd-sort {
+  min-height: 40px; padding: 6px 14px; border-radius: 999px; font-size: 0.95rem; font-weight: 700; font-family: inherit;
+  border: 1.5px solid var(--line-strong); background: transparent; color: var(--muted); cursor: pointer;
+}
+.vd-sort.on { background: var(--primary); border-color: var(--primary); color: #fff; }

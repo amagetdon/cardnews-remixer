@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import LoginForm from "./LoginForm";
 
-export const metadata = { title: "로그인 · 돈작가 사진 생성기" };
+export const metadata = { title: "로그인 · 돈작가 스튜디오" };
 
 export default function LoginPage() {
   return (

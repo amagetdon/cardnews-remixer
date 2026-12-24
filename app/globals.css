@@ -1066,3 +1066,22 @@ input[type="range"] { width: 100%; height: 32px; accent-color: var(--primary); }
   .prog-side h3 { display: none; }
   .prog-pct strong { font-size: 2.6rem; }
 }
+
+/* ── 돈작가 스튜디오: 사진 만들기 / 영상 만들기 큰 갈래 ───────────── */
+.site-nav { display: flex; align-items: flex-end; gap: 18px; flex-wrap: wrap; }
+.mode-switch {
+  display: inline-flex; gap: 4px; padding: 4px; margin: 6px 0 8px;
+  background: var(--bg-soft); border: 1px solid var(--line); border-radius: 14px;
+}
+.mode-btn {
+  padding: 9px 18px; border-radius: 10px; font-weight: 800; font-size: 0.98rem;
+  color: var(--muted); text-decoration: none; white-space: nowrap;
+}
+.mode-btn:hover { color: var(--text); }
+.mode-btn.on { background: var(--primary); color: #fff; box-shadow: var(--shadow); }
+.site-nav .site-tabs { flex: 1; min-width: 0; }
+@media (max-width: 720px) {
+  .site-nav { gap: 0; flex-direction: column; align-items: stretch; }
+  .mode-switch { display: flex; margin: 4px 0 2px; }
+  .mode-btn { flex: 1; text-align: center; padding: 9px 6px; }
+}

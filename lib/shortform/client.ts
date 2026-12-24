@@ -317,7 +317,7 @@ export function makeLayer(): HTMLCanvasElement {
   return c;
 }
 
-function pickMime(): { mime: string; ext: string } {
+export function pickMime(): { mime: string; ext: string } {
   const list = [
     ["video/mp4;codecs=avc1.640028,mp4a.40.2", "mp4"],
     ["video/mp4;codecs=avc1.42E01E,mp4a.40.2", "mp4"],

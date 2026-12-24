@@ -7,7 +7,7 @@ import SiteNav from "@/components/SiteNav";
 import AccountButton from "@/components/AccountButton";
 
 export const metadata: Metadata = {
-  title: "돈작가 사진 생성기",
+  title: "돈작가 스튜디오",
   description: "인스타그램 사진 게시물을 새 사진·새 글로 다시 만들어 드려요",
 };
 
