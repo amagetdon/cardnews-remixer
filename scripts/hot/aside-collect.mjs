@@ -7,7 +7,9 @@
 // (릴스·영상·사진 1장·영상 섞인 카드뉴스는 제외 — 각색기는 이미지만 재생성 가능)
 // 결과는 collect.mjs 의 saveHot 으로 합치고 hot-data 브랜치에 올린다 (사이트는 10분 안에 반영).
 //
-// 계정 목록: GitHub main 의 scripts/hot/accounts.json (고치면 다음 실행부터 반영, 개수 제한 없음)
+// 계정 목록: GitHub main 의 scripts/accounts.json — 사진·영상이 같이 쓰는 하나의 목록 (고치면 다음 실행부터 반영, 개수 제한 없음)
+// 한 계정을 한 번 훑으면서 종류대로 나눈다: 카드뉴스(캐러셀) → 사진 인기 게시물(hot-data),
+//   릴스·영상 → 영상 인기 게시물로 넘김(BASE/reels-seen.json → 바로 뒤에 도는 aside-collect-reels.mjs 가 합침)
 // AI(에이전트)를 쓰지 않는 스크립트 조종(aside repl)이라 Aside 크레딧이 들지 않는다.
 //
 // 사용: node scripts/hot/aside-collect.mjs            (수집 + 업로드)
@@ -26,6 +28,7 @@ const BASE = process.env.HOT_BASE || path.join(HOME, ".cardnews-hot");
 const OUT = path.join(BASE, "hot-data");
 const ASIDE = process.env.ASIDE_BIN || path.join(HOME, ".local/bin/aside");
 const REPO = "amagetdon/cardnews-remixer";
+const REELS_SEEN = path.join(BASE, "reels-seen.json"); // 이번 수집에서 본 릴스 (영상 쪽으로 넘김)
 const MAX_POSTS = Number(process.env.HOT_MAX_POSTS || 100); // 계정당 최근 게시물 몇 개까지 볼지
 const DETAIL_BATCH = 20; // 게시물당 1.5~5초 → 한 번에 20개 (Aside 1회 실행 120초 제한)
 const PUSH = !process.argv.includes("--no-push");
@@ -69,7 +72,7 @@ const done = new Map();
 let idle = 0;
 const t0 = Date.now();
 for (let k = 0; !loginWall && k < 60 && done.size < ${MAX_POSTS} && Date.now() - t0 < 95000; k++) {
-  const hrefs = await page.evaluate(() => [...document.querySelectorAll('a[href*="/p/"]')].map(a => a.getAttribute("href")));
+  const hrefs = await page.evaluate(() => [...document.querySelectorAll('a[href*="/p/"], a[href*="/reel/"]')].map(a => a.getAttribute("href")));
   const before = done.size;
   for (const h of hrefs) {
     if (done.has(h) || done.size >= ${MAX_POSTS}) continue;
@@ -112,7 +115,7 @@ for (const c of ${JSON.stringify(codes)}) {
           return null;
         };
         for (const s of document.querySelectorAll('script[type="application/json"]')) {
-          try { const x = find(JSON.parse(s.textContent)); if (x) return { likes: x.like_count ?? null, comments: x.comment_count ?? 0, reel: x.media_type === 2 }; } catch (e) {}
+          try { const x = find(JSON.parse(s.textContent)); if (x) return { likes: x.like_count ?? null, comments: x.comment_count ?? 0, reel: x.media_type === 2, views: x.play_count ?? x.ig_play_count ?? x.view_count ?? null, takenAt: x.taken_at ?? 0, caption: x.caption?.text || "" }; } catch (e) {}
         }
         return null;
       }, c);
@@ -247,7 +250,7 @@ function sh(cmd, args, opts = {}) {
 
 function loadAccounts() {
   // 매일 실행 스크립트(aside-run.sh)가 main 을 먼저 받아 오므로 이 파일 = GitHub main 의 목록
-  return JSON.parse(fs.readFileSync(path.join(HERE, "accounts.json"), "utf8")).accounts;
+  return JSON.parse(fs.readFileSync(path.join(HERE, "..", "accounts.json"), "utf8")).accounts;
 }
 
 /**
@@ -331,6 +334,7 @@ async function main() {
   ensureAside();
 
   const fresh = [];
+  const reelsSeen = [];
   const gone = new Set();
   let okAccounts = 0;
   for (const account of accounts) {
@@ -367,7 +371,11 @@ async function main() {
     for (const [, v] of r.posts) if (v.stats?.length === 2) heartIcons.set(v.stats[0][1], (heartIcons.get(v.stats[0][1]) || 0) + 1);
     const heart = [...heartIcons.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
     // 격자에서 숫자를 못 읽은 게시물은 게시물 페이지에서 직접 읽는다
-    const missing = r.posts.map(([href, v]) => [href.match(/\/p\/([^/]+)/)?.[1], v]).filter(([c, v]) => c && !v.reel && !v.stats?.length).map(([c]) => c);
+    // 릴스 주소(/reel/코드)도 릴스로 본다
+    for (const [href, v] of r.posts) if (/\/reel\//.test(href)) v.reel = true;
+    const codeOf = (href) => href.match(/\/(?:p|reel)\/([^/]+)/)?.[1];
+    // 숫자를 못 읽은 게시물(릴스 포함 — 릴스는 영상 쪽으로 넘긴다)
+    const missing = r.posts.map(([href, v]) => [codeOf(href), v]).filter(([c, v]) => c && !v.stats?.length).map(([c]) => c);
     const counts = {};
     for (let k = 0; k < missing.length; k += 20) {
       try { Object.assign(counts, scrapeCounts(missing.slice(k, k + 20))); }
@@ -375,11 +383,16 @@ async function main() {
     }
     if (missing.length) log(`  @${account}: 게시물 페이지에서 숫자 읽음 ${Object.keys(counts).length}/${missing.length}`);
     for (const [href, v] of r.posts) {
-      const code = href.match(/\/p\/([^/]+)/)?.[1];
-      if (!code || v.reel) continue;
+      const code = codeOf(href);
+      if (!code) continue;
       const c = counts[code];
+      // 릴스·영상 → 영상 인기 게시물로
+      if (v.reel || c?.reel) {
+        const st = v.stats?.length >= 2 ? [parseCount(v.stats[0][0]), parseCount(v.stats[1][0])] : null;
+        reelsSeen.push({ code, account, likes: c?.likes ?? st?.[0] ?? null, comments: c?.comments ?? st?.[1] ?? 0, views: c?.views ?? null, takenAt: c?.takenAt ?? 0, caption: (c?.caption || v.alt || "").slice(0, 400), thumbUrl: v.src || "" });
+        continue;
+      }
       if (c) {
-        if (c.reel) continue;
         fresh.push({ code, account, likes: c.likes ?? known.get(code)?.likes ?? 0, comments: c.comments, imageUrl: v.src || undefined });
         continue;
       }
@@ -393,6 +406,10 @@ async function main() {
     if (r.posts.length) okAccounts++;
     log(`  @${account}: 게시물 ${r.posts.length}개, ${r.followers || "팔로워 ?"}`);
   }
+  // 본 릴스는 영상 쪽으로 넘긴다 (카드뉴스 업로드가 실패해도 넘김)
+  fs.mkdirSync(BASE, { recursive: true });
+  fs.writeFileSync(REELS_SEEN, JSON.stringify({ at: Date.now(), accounts, followers: Object.fromEntries(Object.entries(db.accounts).map(([a, x]) => [a, x.followers ?? null])), reels: reelsSeen }));
+  log(`  릴스 ${reelsSeen.length}개 → 영상 인기 게시물로 넘김`);
   if (!fresh.length) throw new Error("게시물을 하나도 못 읽었어요 (기존 데이터는 그대로 둠).");
   // 절반 넘는 계정이 실패하면 올리지 않는다 → 매일 실행 스크립트가 잠시 뒤 다시 시도
   if (okAccounts < Math.ceil(accounts.length / 2))

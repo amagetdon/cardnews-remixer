@@ -1,4 +1,4 @@
-// 인기 영상(쇼핑 릴스) 수집기 — 출처 두 가지, scripts/reels/accounts.json 의 "source" 하나로 바꾼다.
+// 인기 영상(쇼핑 릴스) 수집기 — 출처 두 가지, scripts/accounts.json 의 "source" 하나로 바꾼다.
 //   "timeto"    : 타임투 공유 순위판(정기 수집 + 수강생 관측) 목록을 그대로 받아 온다. Aside·인스타 로그인 필요 없음.
 //                 직원 코드는 이 맥의 ~/Desktop/타임투-직원-배포-2026-12-03/2. 직원 코드.txt 에서 실행할 때만 읽고
 //                 저장소·로그·GitHub·Vercel 어디에도 남기지 않는다 (TIMETO_CODE_FILE 로 경로 변경 가능).
@@ -9,7 +9,11 @@
 // 인스타 내부 API(clips/user)를 로그인한 탭 안에서 불러 릴스 목록을 한 번에 받는다 (격자 마우스 올리기보다 빠르고 정확).
 // 결과는 reels-data 브랜치에 reels.json + thumbs/<code>.webp 로 올린다 (사이트는 10분 안에 반영).
 //
-// 계정 목록: scripts/reels/accounts.json (GitHub main 기준, 고치면 다음 실행부터 반영)
+// 계정 목록: scripts/accounts.json — 사진·영상이 같이 쓰는 하나의 목록 (GitHub main 기준, 고치면 다음 실행부터 반영)
+// 인스타 직접(instagram) 모드: 바로 앞에 도는 사진 수집기(scripts/hot/aside-collect.mjs)가 계정을 한 번 훑으며
+//   본 릴스를 BASE/reels-seen.json 에 넘겨 준다 → 그걸 합친다 (계정을 두 번 훑지 않음).
+//   넘겨받은 게 없거나 오래됐으면(6시간) 예전처럼 릴스 탭을 직접 훑는다.
+// 카테고리: 사진 쪽과 같은 카테고리·규칙 (classify.mjs — 캡션 + 썸네일 속 글자·장면, 이 맥 안에서만, AI 키 없음)
 // AI 를 쓰지 않는 스크립트 조종(aside repl)이라 Aside 크레딧이 들지 않는다.
 //
 // 사용: node scripts/reels/aside-collect-reels.mjs            (수집 + 업로드)
@@ -21,6 +25,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { classifyReel } from "./classify.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const HOME = os.homedir();
@@ -110,8 +115,19 @@ __out = out;
 `);
 }
 
+const REELS_SEEN = path.join(BASE, "reels-seen.json");
+/** 사진 수집기가 6시간 안에 넘겨 준 릴스 목록이 있나 */
+function seenFresh() {
+  try {
+    const s = JSON.parse(fs.readFileSync(REELS_SEEN, "utf8"));
+    return Date.now() - s.at < 6 * 3600_000 && Array.isArray(s.reels);
+  } catch {
+    return false;
+  }
+}
+
 function loadConfig() {
-  const cfg = JSON.parse(fs.readFileSync(path.join(HERE, "accounts.json"), "utf8"));
+  const cfg = JSON.parse(fs.readFileSync(path.join(HERE, "..", "accounts.json"), "utf8"));
   const accounts = process.env.REELS_ACCOUNTS ? process.env.REELS_ACCOUNTS.split(",").map((s) => s.trim()).filter(Boolean) : cfg.accounts;
   const source = (process.env.REELS_SOURCE || cfg.source || "timeto").toLowerCase();
   return { accounts, source: source === "instagram" ? "instagram" : "timeto" };
@@ -202,6 +218,49 @@ function pushData() {
   g("push", "-qf", `https://github.com/${REPO}.git`, BRANCH);
 }
 
+/**
+ * 카테고리 정하기 — 썸네일을 맥 기본 글자·장면 인식(ocr.swift)으로 한 번 읽어 두고(다음부터는 다시 안 읽음),
+ * 캡션과 함께 사진 쪽과 같은 규칙으로 분류한다. swiftc 가 없으면 캡션·수집처 분류만으로 정한다.
+ */
+function ocrBin() {
+  const bin = path.join(BASE, "ocr");
+  const src = path.join(HERE, "ocr.swift");
+  try {
+    if (!fs.existsSync(bin) || fs.statSync(bin).mtimeMs < fs.statSync(src).mtimeMs) sh("swiftc", ["-O", src, "-o", bin]);
+    return bin;
+  } catch {
+    log("⚠ 썸네일 글자 읽기 도구를 못 만들어서 캡션으로만 분류해요");
+    return null;
+  }
+}
+export function classifyAll(reels) {
+  const todo = Object.values(reels).filter((x) => x.thumb && x.ocr == null);
+  const bin = todo.length ? ocrBin() : null;
+  if (bin) {
+    for (let i = 0; i < todo.length; i += 40) {
+      const part = todo.slice(i, i + 40);
+      try {
+        const out = sh(bin, part.map((x) => path.join(OUT, "thumbs", `${x.code}.webp`)), { maxBuffer: 20 * 1024 * 1024 });
+        for (const line of out.trim().split("\n")) {
+          if (!line) continue;
+          const o = JSON.parse(line);
+          const x = reels[o.file.replace(/\.webp$/, "")];
+          if (x) Object.assign(x, { ocr: String(o.text || "").slice(0, 200), labels: (o.labels || []).slice(0, 8) });
+        }
+      } catch (e) {
+        log(`⚠ 썸네일 글자 읽기 일부 실패: ${e.message.slice(0, 120)}`);
+      }
+    }
+    log(`  썸네일 읽음 ${todo.length}개`);
+  }
+  const tally = {};
+  for (const x of Object.values(reels)) {
+    x.cat = classifyReel(x);
+    tally[x.cat] = (tally[x.cat] || 0) + 1;
+  }
+  log(`  카테고리: ${Object.entries(tally).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(", ")}`);
+}
+
 let fallbackLeft = Number(process.env.REELS_THUMB_FALLBACK || 400); // 한 번 실행에 대체 주소로 받을 최대 개수 (나머지는 다음 날)
 
 async function saveThumb(code, url, sharp) {
@@ -256,6 +315,15 @@ async function main() {
     const items = await fetchTimeto();
     log(`  타임투 순위판 ${items.length}개 받음`);
     for (const it of items) put(fromTimeto(it));
+  } else if (seenFresh()) {
+    // 사진 수집기가 계정을 훑으며 넘겨 준 릴스 (한 번만 훑기)
+    const seen = JSON.parse(fs.readFileSync(REELS_SEEN, "utf8"));
+    for (const [a, f] of Object.entries(seen.followers || {})) if (f != null) followers[a] = f;
+    for (const it of seen.reels) {
+      const old = reels[it.code];
+      put({ ...it, views: it.views ?? old?.views ?? null, takenAt: it.takenAt || old?.takenAt || 0, caption: it.caption || old?.caption || "", duration: old?.duration ?? null });
+    }
+    log(`  사진 수집기가 넘겨 준 릴스 ${seen.reels.length}개 합침`);
   } else {
     for (let i = 0; i < accounts.length && !blocked; i += BATCH) {
       const part = accounts.slice(i, i + BATCH);
@@ -312,6 +380,7 @@ async function main() {
   }
   // 목록에서 빠진 릴스의 썸네일 정리
   for (const f of fs.readdirSync(path.join(OUT, "thumbs"))) if (!reels[f.replace(/\.webp$/, "")]) fs.rmSync(path.join(OUT, "thumbs", f));
+  classifyAll(reels);
   const names = source === "timeto" ? [...new Set(Object.values(reels).map((x) => x.account).filter(Boolean))] : accounts;
   fs.writeFileSync(
     prevFile,
@@ -324,7 +393,8 @@ async function main() {
   } else log(`✅ 수집만 완료 → ${OUT}`);
 }
 
-main().catch((e) => {
+// 다른 스크립트가 불러 쓸 때(시험 등)는 수집을 돌리지 않는다
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch((e) => {
   log("❌", e.message);
   process.exit(1);
 });

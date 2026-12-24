@@ -23,9 +23,18 @@ AI(대본·목소리)는 **각 이용자가 마이페이지에 넣은 OpenAI 키
 
 매일 아침 이 맥의 루틴(`scripts/hot/aside-run.sh`)이 인기 카드뉴스 수집 바로 뒤에 `scripts/reels/aside-collect-reels.mjs` 를 돌려
 `reels-data` 브랜치(`reels.json` + `thumbs/*.webp`)에 올립니다. 화면은 `/api/video/hot` 으로 읽고, **기본 정렬은 댓글 많은 순**입니다
-(댓글이 많이 달리는 게시물·상품이 가장 돈이 되기 때문). 카드의 **이 영상으로 만들기** 한 번이면 바로 영상 만들기가 시작됩니다.
+(댓글이 많이 달리는 게시물·상품이 가장 돈이 되기 때문). 카드의 **각색하기 ▶** 한 번이면 바로 영상 각색이 시작됩니다.
 
-**출처는 `scripts/reels/accounts.json` 의 `"source"` 값 하나로 바꿉니다.**
+**수집 계정은 사진·영상이 같이 쓰는 목록 하나(`scripts/accounts.json`)입니다.** 한 계정을 한 번 훑으면서 종류대로 나눕니다 —
+카드뉴스(캐러셀) → 사진 인기 게시물(`hot-data`), 릴스·영상 → 영상 인기 게시물(`reels-data`). 각 쪽에 넣는 기준은 예전 그대로입니다.
+(instagram 모드: 사진 수집기 `scripts/hot/aside-collect.mjs` 가 본 릴스를 `~/.cardnews-hot/reels-seen.json` 으로 넘기고, 바로 뒤 영상 수집기가 그걸 합칩니다.
+timeto 모드: 타임투 순위판은 릴스만 있어서 영상 쪽만 채워집니다.)
+
+**영상 카테고리**는 사진 쪽과 같은 카테고리·규칙(`lib/hot-category.ts`)으로 수집할 때 정해 `reels.json` 의 `cat` 에 넣습니다 (`scripts/reels/classify.mjs`).
+캡션만으로는 모자라서 썸네일을 이 맥 기본 글자·장면 인식(`scripts/reels/ocr.swift`, Vision — AI 키·인터넷 필요 없음)으로 읽어 같이 봅니다.
+순서: ① 캡션 + 썸네일 글자 → 사진과 같은 단어 규칙 ② 수집처(타임투) 분류 ③ 썸네일 장면 이름. 한 번 읽은 썸네일은 다시 안 읽습니다.
+
+**출처는 `scripts/accounts.json` 의 `"source"` 값 하나로 바꿉니다.**
 
 | source | 어디서 | 필요한 것 |
 |---|---|---|

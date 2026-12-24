@@ -16,6 +16,11 @@ export type HotReel = {
   /** 타임투 순위판이 계산한 하루 늘어난 조회수 */
   dailyDelta?: number | null;
   category?: string;
+  /** 수집할 때 정한 카테고리 (사진 쪽과 같은 카테고리 — scripts/reels/classify.mjs) */
+  cat?: string;
+  /** 썸네일 속 글자·장면 (분류에 씀) */
+  ocr?: string;
+  labels?: string[];
 };
 export type ReelsData = {
   updatedAt: string;

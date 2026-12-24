@@ -1,6 +1,6 @@
 // 인기 카드뉴스 탭 데이터 수집기 (매일 GitHub Actions 에서 실행)
 //
-// 1) scripts/hot/accounts.json 의 계정들의 최근 게시물을 브라이트데이터(Instagram Posts 데이터셋,
+// 1) scripts/accounts.json(사진·영상 공용) 의 계정들의 최근 게시물을 브라이트데이터(Instagram Posts 데이터셋,
 //    '계정 주소로 찾기' 모드)로 받는다. 좋아요·댓글 수가 들어 있다.
 //    - 이미 모아 둔 계정: 최근 15개만 (최근 게시물 수치 갱신)
 //    - 처음 보는 계정: 최근 100개 (역대 인기글 계산용 1회 수집)
@@ -151,7 +151,7 @@ async function makeThumb(url, dest) {
 async function main() {
   if (!TOKEN) throw new Error("BRIGHTDATA_API_TOKEN 이 없어요.");
   fs.mkdirSync(THUMBS, { recursive: true });
-  const { accounts } = readJson(path.join(HERE, "accounts.json"), { accounts: [] });
+  const { accounts } = readJson(path.join(HERE, "..", "accounts.json"), { accounts: [] });
   const db = readJson(path.join(OUT, "posts.json"), { accounts: {}, posts: [] });
   const known = new Set(db.posts.map((p) => p.account));
 

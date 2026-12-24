@@ -27,7 +27,7 @@ LOG="$BASE/logs/$(date +%Y-%m-%d).log"
   done
   [ $ok = 1 ] || echo "❌ 오늘 수집 실패 — 사이트에는 어제 데이터가 그대로 보여요"
   # 영상 만들기 > 인기 영상 (쇼핑 릴스) — 실패해도 카드뉴스 수집에는 영향 없음
-  # 수집 출처는 scripts/reels/accounts.json 의 "source" 하나로 정한다: "timeto"(타임투 순위판) / "instagram"(이 Aside 로 직접)
+  # 수집 출처는 scripts/accounts.json 의 "source" 하나로 정한다: "timeto"(타임투 순위판) / "instagram"(이 Aside 로 직접)
   if [ -f "$BASE/repo/scripts/reels/aside-collect-reels.mjs" ]; then
     caffeinate -i node "$BASE/repo/scripts/reels/aside-collect-reels.mjs" || echo "❌ 인기 영상 수집 실패 — 어제 데이터 그대로"
   fi
