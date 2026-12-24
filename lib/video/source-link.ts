@@ -25,7 +25,7 @@ export function platformOf(raw: string): SourcePlatform | null {
 
 /** 영상 파일 서버(받기 전용으로 허용하는 곳)와 보낼 referer */
 const MEDIA: Record<SourcePlatform, { host: RegExp; referer: string }> = {
-  tiktok: { host: /(^|\.)(tiktokcdn\.com|tiktokcdn-us\.com|tiktokcdn-eu\.com|tiktokv\.com|tiktok\.com|byteoversea\.com|ibyteimg\.com|muscdn\.com)$/i, referer: "https://www.tiktok.com/" },
+  tiktok: { host: /(^|\.)(tiktokcdn\.com|tiktokcdn-us\.com|tiktokcdn-eu\.com|tiktokv\.com|tiktok\.com|tikwm\.com|byteoversea\.com|ibyteimg\.com|muscdn\.com)$/i, referer: "https://www.tiktok.com/" },
   xhs: { host: /(^|\.)(xhscdn\.com|xhscdn\.net|rednotecdn\.com)$/i, referer: "https://www.xiaohongshu.com/" },
   douyin: { host: /(^|\.)(douyin\.com|douyinvod\.com|douyincdn\.com|iesdouyin\.com|snssdk\.com|amemv\.com|bytecdn\.cn|zjcdn\.com|douyinpic\.com)$/i, referer: "https://www.douyin.com/" },
 };

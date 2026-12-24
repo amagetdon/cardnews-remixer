@@ -13,11 +13,18 @@ const Schema = z.object({
   ko: z.array(z.string()).describe("한국어 검색어 2~3개"),
   zh: z.array(z.string()).describe("중국어(간체) 검색어 3~4개 — 샤오홍슈·도우인에서 같은 제품 영상이 나오게. 2~6글자 제품명 위주"),
   en: z.array(z.string()).describe("영어 검색어 2~3개 — 틱톡에서 같은 제품 영상이 나오게"),
+  tags: z.array(z.string()).describe("틱톡 영어 해시태그 3~5개 (# 빼고, 띄어쓰기 없이 소문자. 구체적인 것부터 예: foldablestoragebox, carorganizer, storagebox)"),
 });
 
 export async function makeSearchTerms(p: { frames: { t: number; dataUrl: string }[]; caption: string }): Promise<SearchTerms> {
   if (isMockMode()) {
-    return { product: "접이식 수납박스", ko: ["접이식 수납박스", "자동차 트렁크 정리"], zh: ["折叠收纳箱", "收纳盒", "后备箱收纳"], en: ["foldable storage box", "car trunk organizer"] };
+    // 데모 모드(AI 안 부름) — 캡션 낱말로 몇 가지 제품 중 하나를 고른다 (자동 흐름 시험용)
+    const c = p.caption.toLowerCase();
+    if (/머리|헤어|모발|hair|빗|트리머/.test(c))
+      return { product: "헤어 트리머", ko: ["헤어 트리머", "셀프 머리 다듬기"], zh: ["理发器", "修发器"], en: ["hair trimmer", "split end trimmer"], tags: ["hairtrimmer", "splitends", "hairtools"] };
+    if (/청소|먼지|cleaning|clean|밀대|걸레/.test(c))
+      return { product: "청소 밀대", ko: ["청소 밀대", "물걸레 청소기"], zh: ["拖把", "清洁神器"], en: ["spin mop", "cleaning gadget"], tags: ["spinmop", "cleaninghacks", "cleaningtools"] };
+    return { product: "접이식 수납박스", ko: ["접이식 수납박스", "자동차 트렁크 정리"], zh: ["折叠收纳箱", "收纳盒", "后备箱收纳"], en: ["foldable storage box", "car trunk organizer"], tags: ["foldablestoragebox", "trunkorganizer", "storagebox"] };
   }
   const content: ResponseInputContent[] = [
     { type: "input_text", text: `쇼핑 릴스 원본 장면과 캡션입니다. 이 영상이 소개하는 제품을 찾을 검색어를 만들어 주세요.\n\n캡션:\n${p.caption || "(없음)"}` },
@@ -37,5 +44,6 @@ export async function makeSearchTerms(p: { frames: { t: number; dataUrl: string 
   const o = res.output_parsed;
   if (!o) throw new Error("검색어를 만들지 못했어요.");
   const clean = (a: string[]) => [...new Set(a.map((s) => s.trim()).filter(Boolean))].slice(0, 4);
-  return { product: o.product.trim(), ko: clean(o.ko), zh: clean(o.zh), en: clean(o.en) };
+  const tags = [...new Set(o.tags.map((t) => t.replace(/[#\s]/g, "").toLowerCase()).filter((t) => /^[a-z0-9_]{3,40}$/.test(t)))].slice(0, 5);
+  return { product: o.product.trim(), ko: clean(o.ko), zh: clean(o.zh), en: clean(o.en), tags };
 }

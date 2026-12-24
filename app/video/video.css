@@ -57,3 +57,7 @@
 .vs-meta { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 6px 8px; }
 .vs-meta small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 @media (max-width: 720px) { .vs-link { flex-direction: column; } .vs-grid { grid-template-columns: repeat(3, 1fr); } }
+.vs-search > summary { cursor: pointer; list-style: none; }
+.vs-search > summary::-webkit-details-marker { display: none; }
+.vs-search > summary::after { content: " ▾"; color: var(--muted); }
+.vs-search:not([open]) > summary::after { content: " ▸"; }

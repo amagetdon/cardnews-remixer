@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 
 export type StageKey = "fetch" | "write" | "photo" | "design" | "finish";
 export type StageStatus = "wait" | "run" | "done" | "skip" | "fail";
-type Stage = { status: StageStatus; startedAt?: number; frac?: number };
+type Stage = { status: StageStatus; startedAt?: number; frac?: number; note?: string };
 /** 단계 설명: label=단계 이름, doing=지금 하는 일, title=큰 제목, weight=전체 %에서 차지하는 몫, expect=보통 걸리는 초 */
 export type StageMeta = { label: string; doing: string; title: string; weight: number; expect: number };
 export type ProgressConfig<K extends string> = { meta: Record<K, StageMeta>; order: K[]; both?: [K, K, string] };
@@ -67,17 +67,19 @@ export function useProgress<K extends string = StageKey>(config: ProgressConfig<
         status,
         startedAt: status === "run" ? (cur.status === "run" ? cur.startedAt : Date.now()) : cur.startedAt,
         frac: frac ?? cur.frac,
+        note: status === "run" ? cur.note : undefined,
       };
       return { ...prev, [key]: next };
     });
   }, []);
 
   // 진행률만 올린다 — 이미 끝난(또는 멈춘) 단계를 늦게 온 진행률이 다시 '진행 중'으로 되돌리지 않게
-  const tick = useCallback((key: K, frac: number) => {
+  // note: 지금 하는 일을 더 자세히 (예: "틱톡 검색 중 3/4")
+  const tick = useCallback((key: K, frac: number, note?: string) => {
     setStages((prev) => {
       const cur = prev[key];
       if (cur.status === "done" || cur.status === "fail" || cur.status === "skip") return prev;
-      return { ...prev, [key]: { status: "run", startedAt: cur.status === "run" ? cur.startedAt : Date.now(), frac } };
+      return { ...prev, [key]: { status: "run", startedAt: cur.status === "run" ? cur.startedAt : Date.now(), frac, note: note ?? cur.note } };
     });
   }, []);
 
@@ -155,7 +157,7 @@ export default function ProgressPanel<K extends string>({ config, stages, percen
                 <span className="prog-dot" />
                 <div>
                   <b>{META[k].label}</b>
-                  <small>{stages[k].status === "run" ? META[k].doing : stages[k].status === "fail" ? "여기서 멈췄어요" : "기다리는 중"}</small>
+                  <small>{stages[k].status === "run" ? stages[k].note || META[k].doing : stages[k].status === "fail" ? "여기서 멈췄어요" : "기다리는 중"}</small>
                 </div>
               </li>
             ))}

@@ -7,17 +7,20 @@ import { DIRTY_ATTR } from "@/components/SiteNav";
 import { analyzeVideo, loadVideo, postJson, type Box, type Overlay } from "@/lib/shortform/client";
 import { decodeClips, fitLines, renderVideo } from "@/lib/video/render";
 import { concatVideos, sourceThumb } from "@/lib/video/concat";
-import { CTA_SECONDS, VOICES, type Line, type SearchTerms, type VideoPlan } from "@/lib/video/shared";
+import { CTA_SECONDS, VOICES, rankFound, type FoundVideo, type Line, type SearchTerms, type VideoPlan } from "@/lib/video/shared";
 import ProgressPanel, { useProgress, type ProgressConfig } from "@/components/ProgressPanel";
 
-type StepKey = "fetch" | "join" | "analyze" | "terms" | "script" | "voice" | "render" | "finish";
+type StepKey = "fetch" | "look" | "terms" | "search" | "download" | "join" | "analyze" | "script" | "voice" | "render" | "finish";
 /** 영상 각색 단계 — 사진 만들기와 같은 '만드는 중' 화면. weight=전체 %에서 몫, expect=보통 걸리는 초(서버 기다리는 단계만 씀) */
 const VIDEO_PROGRESS: ProgressConfig<StepKey> = {
-  order: ["fetch", "join", "analyze", "terms", "script", "voice", "render", "finish"],
+  order: ["fetch", "look", "terms", "search", "download", "join", "analyze", "script", "voice", "render", "finish"],
   meta: {
     fetch: { label: "영상 가져오기", doing: "인스타그램에서 원본 영상을 내려받는 중", title: "영상을 가져오고 있어요", weight: 12, expect: 0 },
+    look: { label: "원본 살펴보기", doing: "원본 장면을 보고 어떤 제품인지 살피는 중", title: "원본을 살펴보고 있어요", weight: 6, expect: 0 },
+    terms: { label: "검색어 만들기", doing: "제품을 알아보고 한국어·중국어·영어 검색어를 만드는 중", title: "검색어를 만들고 있어요", weight: 6, expect: 10 },
+    search: { label: "틱톡에서 소스 찾기", doing: "같은 제품을 찍은 틱톡 영상을 찾는 중", title: "같은 제품 영상을 찾고 있어요", weight: 10, expect: 4 },
+    download: { label: "소스 받기", doing: "잘 나온 영상을 골라 내려받는 중", title: "소스 영상을 받고 있어요", weight: 12, expect: 0 },
     join: { label: "소스 이어 붙이기", doing: "고른 소스 영상을 순서대로 이어 붙이는 중 (영상 길이만큼 걸려요)", title: "소스를 이어 붙이고 있어요", weight: 20, expect: 0 },
-    terms: { label: "검색어 만들기", doing: "제품을 알아보고 한국어·중국어·영어 검색어를 만드는 중", title: "검색어를 만들고 있어요", weight: 30, expect: 10 },
     analyze: { label: "영상 분석", doing: "장면을 살펴보고 원본 글자 자리를 찾는 중", title: "영상을 분석하고 있어요", weight: 12, expect: 0 },
     script: { label: "새 대본 쓰기", doing: "장면에 맞춰 새 대본·자막을 쓰는 중", title: "새 대본을 쓰고 있어요", weight: 20, expect: 15 },
     voice: { label: "목소리 만들기", doing: "대본을 AI 목소리로 읽히는 중", title: "AI 목소리를 만들고 있어요", weight: 16, expect: 12 },
@@ -30,6 +33,9 @@ const FIX: Record<StepKey, string> = {
   fetch: "링크가 맞는지, 공개 계정의 릴스인지 확인해 주세요. 계속 안 되면 '영상 파일 직접 올리기'로 올려 주세요.",
   analyze: "영상 파일이 깨졌거나 너무 길 수 있어요. 90초 이하의 다른 영상으로 다시 해 주세요.",
   join: "만드는 동안 이 탭을 켜 두세요. 계속 안 되면 소스를 하나만 골라 보세요.",
+  look: "영상 파일이 깨졌을 수 있어요. 다른 릴스로 다시 해 주세요.",
+  search: "같은 제품 영상을 못 찾았어요. '소스 직접 고르기'에서 검색어를 고치거나 영상을 직접 올려 주세요.",
+  download: "잠시 뒤 다시 눌러 주세요. 계속 안 되면 '소스 직접 고르기'에서 영상을 직접 올려 주세요.",
   terms: "API 연결에서 OpenAI 키가 연결돼 있는지 확인해 주세요. 검색어는 아래 칸에 직접 써도 돼요.",
   script: "API 연결에서 OpenAI 키가 연결돼 있는지, OpenAI 잔액이 남아 있는지 확인해 주세요.",
   voice: "API 연결에서 OpenAI 키·잔액을 확인하거나, 'AI 목소리'를 끄고 다시 각색해 보세요.",
@@ -43,8 +49,10 @@ const SEARCH: { key: string; label: string; langs: ("ko" | "zh" | "en")[]; url: 
   { key: "douyin", label: "도우인", langs: ["zh"], url: (q) => `https://www.douyin.com/search/${encodeURIComponent(q)}?type=video` },
 ];
 const OPT_KEY = "video.options.v1";
-type Options = { keyword: string; voice: string; narration: boolean; ad: boolean };
-const DEFAULT_OPT: Options = { keyword: "", voice: "coral", narration: true, ad: true };
+type Options = { keyword: string; voice: string; narration: boolean; ad: boolean; autoPick: boolean };
+const DEFAULT_OPT: Options = { keyword: "", voice: "coral", narration: true, ad: true, autoPick: true };
+/** 자동으로 고르는 소스 수 */
+const AUTO_PICK = 3;
 
 /** 소스 찾기에서 넣은 영상 하나 */
 type Src = { id: string; src: string; name: string; thumb: string; duration: number };
@@ -76,6 +84,8 @@ export default function VideoApp() {
   const [picked, setPicked] = useState<string[]>([]);
   const [link, setLink] = useState("");
   const [adding, setAdding] = useState<string | null>(null);
+  // 자동으로 찾은 틱톡 영상 후보 (소스 화면에서 바꿔 넣을 수 있게)
+  const [found, setFound] = useState<FoundVideo[]>([]);
   const [opt, setOpt] = useState<Options>(DEFAULT_OPT);
   const prog = useProgress(VIDEO_PROGRESS);
   const [showProg, setShowProg] = useState(false);
@@ -115,8 +125,8 @@ export default function VideoApp() {
       const u = `https://www.instagram.com/reel/${code}/`;
       setUrl(u);
       // 인기 게시물의 '각색하기' → 같은 제품 소스 찾기부터
-      lastRun.current = "find";
-      void findSources(u);
+      lastRun.current = "auto";
+      void autoRun(u);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params]);
@@ -150,19 +160,28 @@ export default function VideoApp() {
    *  · 소스: 소스 찾기에서 고른 영상들을 이어 붙여 바탕으로 (대본은 원본 캡션 + 소스 장면을 보고)
    *  · 다시: 고친 대본으로 목소리·굽기만
    */
-  const make = async (link = url, again?: { src: string; plan: VideoPlan; boxes: Box[]; duration: number }, fromSources?: Src[]) => {
+  const make = async (
+    link = url,
+    again?: { src: string; plan: VideoPlan; boxes: Box[]; duration: number },
+    fromSources?: Src[],
+    cont?: { perSec: number; maxSec: number; caption: string; continued?: boolean },
+  ) => {
     setError(null);
     setFailAt(null);
     setRunning(true);
     setShowProg(true);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    if (!cont?.continued) window.scrollTo({ top: 0, behavior: "smooth" });
     const voice = opt.narration ? "wait" : "skip";
-    prog.begin(
+    if (cont?.continued && fromSources) {
+      // 자동 소스 찾기에서 이어서 — 앞 단계(가져오기~받기)는 이미 끝났다
+      prog.set("join", fromSources.length > 1 ? "run" : "skip");
+      prog.set("analyze", fromSources.length > 1 ? "wait" : "run");
+    } else prog.begin(
       again
-        ? { fetch: "done", join: "skip", analyze: "done", terms: "skip", script: "done", voice: opt.narration ? "run" : "skip", render: opt.narration ? "wait" : "run", finish: "wait" }
+        ? { fetch: "done", look: "skip", terms: "skip", search: "skip", download: "skip", join: "skip", analyze: "done", script: "done", voice: opt.narration ? "run" : "skip", render: opt.narration ? "wait" : "run", finish: "wait" }
         : fromSources
-          ? { fetch: "skip", join: fromSources.length > 1 ? "run" : "skip", analyze: fromSources.length > 1 ? "wait" : "run", terms: "skip", script: "wait", voice, render: "wait", finish: "wait" }
-          : { fetch: "run", join: "skip", analyze: "wait", terms: "skip", script: "wait", voice, render: "wait", finish: "wait" },
+          ? { fetch: "skip", look: "skip", terms: "skip", search: "skip", download: "skip", join: fromSources.length > 1 ? "run" : "skip", analyze: fromSources.length > 1 ? "wait" : "run", script: "wait", voice, render: "wait", finish: "wait" }
+          : { fetch: "run", look: "skip", terms: "skip", search: "skip", download: "skip", join: "skip", analyze: "wait", script: "wait", voice, render: "wait", finish: "wait" },
     );
     let at: StepKey = again ? (opt.narration ? "voice" : "render") : fromSources ? (fromSources.length > 1 ? "join" : "analyze") : "fetch";
     const go = (k: StepKey) => {
@@ -179,10 +198,10 @@ export default function VideoApp() {
         let caption = "";
         if (fromSources) {
           if (fromSources.length > 1) {
-            src = await concatVideos(fromSources.map((x) => x.src), 90, (f) => prog.tick("join", f));
+            src = await concatVideos(fromSources.map((x) => x.src), cont?.maxSec ?? 90, (f) => prog.tick("join", f), cont?.perSec);
             prog.set("join", "done");
           } else src = fromSources[0].src;
-          caption = ref?.caption ?? "";
+          caption = cont?.caption ?? ref?.caption ?? "";
         } else if (mode === "manual" && file) {
           src = URL.createObjectURL(file);
           prog.set("fetch", "done");
@@ -244,38 +263,121 @@ export default function VideoApp() {
     }
   };
 
-  /** 소스 찾기 ▶ — 원본 릴스를 받아 장면을 보고 검색어(한국어·중국어·영어)를 만든다 */
-  const findSources = async (target = url) => {
+  /** 찾은 틱톡 영상 하나 받기 → 소스 (세로 영상만) */
+  const fetchFound = async (f: FoundVideo, onFrac: (x: number) => void): Promise<Src | null> => {
+    const res = await fetch(`/api/video/file?u=${encodeURIComponent(f.play)}`);
+    if (!res.ok || !res.body) return null;
+    const total = Number(res.headers.get("content-length") || 0);
+    const reader = res.body.getReader();
+    const parts: Uint8Array[] = [];
+    let got = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+      got += value.length;
+      if (total) onFrac(Math.min(1, got / total));
+    }
+    const src = URL.createObjectURL(new Blob(parts as BlobPart[], { type: "video/mp4" }));
+    try {
+      const v = await loadVideo(src);
+      const vertical = v.videoHeight >= v.videoWidth * 0.9;
+      v.removeAttribute("src");
+      v.load();
+      if (!vertical) throw new Error("가로 영상");
+      const { thumb, duration } = await sourceThumb(src);
+      return { id: `tt-${f.id}`, src, name: f.title || `틱톡 @${f.author}`, thumb, duration };
+    } catch {
+      URL.revokeObjectURL(src);
+      return null;
+    }
+  };
+
+  /**
+   * 각색하기 ▶ (한 번에) — 원본 릴스 → 검색어 → 틱톡에서 같은 제품 영상 찾기 → 잘 나온 것 자동으로 골라 받기 → 이어 붙이기 → 대본·목소리·자막 → 끝.
+   * 설정에서 '자동으로 고르기'를 끄면 받은 뒤 소스 화면에서 멈춘다.
+   */
+  const autoRun = async (target = url) => {
     setError(null);
     setFailAt(null);
     setRunning(true);
     setShowProg(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
-    prog.begin({ fetch: "run", join: "skip", analyze: "wait", terms: "wait", script: "skip", voice: "skip", render: "skip", finish: "skip" });
+    if (made) URL.revokeObjectURL(made.url);
+    setMade(null);
+    const voice = opt.narration ? "wait" : "skip";
+    const tail = opt.autoPick ? { join: "wait", analyze: "wait", script: "wait", voice, render: "wait", finish: "wait" } : { join: "skip", analyze: "skip", script: "skip", voice: "skip", render: "skip", finish: "skip" };
+    prog.begin({ fetch: "run", look: "wait", terms: "wait", search: "wait", download: "wait", ...tail } as Record<StepKey, "wait" | "run" | "skip">);
     let at: StepKey = "fetch";
+    const go = (k: StepKey) => {
+      at = k;
+      prog.set(k, "run");
+    };
     try {
-      const { src, caption } = await download(target, (f) => prog.tick("fetch", f));
+      const { src: refSrc, caption } = await download(target, (f) => prog.tick("fetch", f));
       prog.set("fetch", "done");
-      at = "analyze";
-      prog.set("analyze", "run");
-      const v = await loadVideo(src);
-      const a = await analyzeVideo(v, (f) => prog.tick("analyze", f));
-      prog.set("analyze", "done");
-      at = "terms";
-      prog.set("terms", "run");
+
+      go("look");
+      const v = await loadVideo(refSrc);
+      const refDur = v.duration || 20;
+      const a = await analyzeVideo(v, (f) => prog.tick("look", f));
+      prog.set("look", "done");
+      URL.revokeObjectURL(refSrc);
+
+      go("terms");
       const step = Math.max(1, Math.floor(a.frames.length / 8));
       const t = await postJson<SearchTerms>("/api/video/terms", { frames: a.frames.filter((_, i) => i % step === 0).slice(0, 8).map((f) => ({ t: f.t, dataUrl: f.small })), caption });
-      prog.set("terms", "done");
-      URL.revokeObjectURL(src);
-      setRef({ caption });
       setTerms(t);
-      setMode("sources");
-      setShowProg(false);
+      setRef({ caption });
+      prog.set("terms", "done");
+
+      // 틱톡 검색 — 검색 하나씩 불러서 실제로 몇 번째인지 보여 준다
+      go("search");
+      const n = Math.min(2, t.en.length) + Math.min(3, (t.tags ?? []).length);
+      if (!n) throw new Error("검색어를 만들지 못했어요.");
+      let all: FoundVideo[] = [];
+      for (let i = 0; i < n; i++) {
+        prog.tick("search", i / n, `틱톡 검색 중 ${i + 1}/${n}`);
+        const r = await postJson<{ videos: FoundVideo[] }>("/api/video/find", { en: t.en, tags: t.tags ?? [], product: t.product, duration: refDur, only: i }).catch(() => ({ videos: [] as FoundVideo[] }));
+        all = all.concat(r.videos);
+      }
+      const ranked = rankFound(all);
+      setFound(ranked);
+      if (!ranked.length) throw new Error("틱톡에서 같은 제품 영상을 찾지 못했어요.");
+      prog.set("search", "done");
+
+      // 위에서부터 세로 영상 AUTO_PICK 개 받기 (안 되는 건 건너뛰고 다음 것)
+      go("download");
+      const want = Math.min(AUTO_PICK, ranked.length);
+      const got: Src[] = [];
+      for (const f of ranked.slice(0, want + 5)) {
+        if (got.length >= want) break;
+        const k = got.length;
+        prog.tick("download", k / want, `영상 받는 중 ${k + 1}/${want}`);
+        const s = await fetchFound(f, (x) => prog.tick("download", (k + x) / want)).catch(() => null);
+        if (s) got.push(s);
+      }
+      if (!got.length) throw new Error("찾은 영상을 받지 못했어요.");
+      prog.set("download", "done");
+      sources.forEach((x) => URL.revokeObjectURL(x.src));
+      setSources(got);
+      setPicked(got.map((x) => x.id));
+
+      if (!opt.autoPick) {
+        setMode("sources");
+        setShowProg(false);
+        return;
+      }
+      lastRun.current = "auto";
+      setRunning(false);
+      // 원본 길이에 맞춰 소스마다 고르게 (12~40초)
+      const maxSec = Math.min(40, Math.max(12, refDur));
+      await make(target, undefined, got, { perSec: maxSec / got.length, maxSec, caption, continued: true });
+      setMode("sources"); // '소스 바꿔서 다시 만들기'를 누르면 이 소스들로 돌아온다
     } catch (e) {
       prog.set(at, "fail");
       setFailAt(at);
       setError((e as Error).message);
-    } finally {
       setRunning(false);
     }
   };
@@ -362,7 +464,7 @@ export default function VideoApp() {
     </div>
   );
   // 멈춘 뒤 '다시' 를 누르면 마지막에 하던 일을 다시
-  const lastRun = useRef<"make" | "find" | "sources">("make");
+  const lastRun = useRef<"make" | "auto" | "sources">("make");
   const blockedByGate = () => {
     if (!gate) return false;
     setError(
@@ -374,17 +476,26 @@ export default function VideoApp() {
   const startFind = () => {
     if (blockedByGate()) return;
     if (!url.trim()) return setError("릴스 주소를 붙여 넣어 주세요.");
-    lastRun.current = "find";
-    void findSources(url);
+    lastRun.current = "auto";
+    void autoRun(url);
   };
   const startSources = () => {
     if (blockedByGate()) return;
     const list = picked.map((id) => sources.find((x) => x.id === id)).filter((x): x is Src => !!x);
     if (!list.length) return setError("각색할 소스를 하나 이상 골라 주세요.");
     lastRun.current = "sources";
-    void make(url, undefined, list);
+    // 틱톡에서 찾은 소스가 섞여 있으면 소스마다 고르게 잘라 40초 안으로, 직접 올린 것만이면 통째로(최대 90초)
+    const auto = list.some((x) => x.id.startsWith("tt-"));
+    void make(url, undefined, list, auto ? { perSec: 40 / list.length, maxSec: 40, caption: ref?.caption ?? "" } : undefined);
   };
-  const retry = () => (lastRun.current === "find" ? startFind() : lastRun.current === "sources" ? startSources() : start());
+  // 소스까지 받은 뒤(이어 붙이기~)에 멈췄으면 받은 소스로 다시, 그 전이면 처음부터
+  // 결과 화면 '다시 각색하기' — 소스로 만든 거면 같은 소스로 새 대본
+  const retryMade = () => (lastRun.current === "make" ? start() : startSources());
+  const retry = () => {
+    const after = failAt && ["join", "analyze", "script", "voice", "render", "finish"].includes(failAt);
+    if ((lastRun.current === "auto" || lastRun.current === "sources") && after && picked.length) return startSources();
+    return lastRun.current === "auto" ? startFind() : lastRun.current === "sources" ? startSources() : start();
+  };
   const start = (link = url) => {
     lastRun.current = "make";
     if (gate) {
@@ -411,6 +522,7 @@ export default function VideoApp() {
     setPicked([]);
     setTerms(null);
     setRef(null);
+    setFound([]);
   };
 
   const save = () => {
@@ -448,6 +560,9 @@ export default function VideoApp() {
         <label className="vd-check">
           <input type="checkbox" checked={opt.ad} onChange={(e) => setO({ ad: e.target.checked })} /> 영상에 [광고] 표시
         </label>
+        <label className="vd-check">
+          <input type="checkbox" checked={opt.autoPick !== false} onChange={(e) => setO({ autoPick: e.target.checked })} /> 소스 자동으로 골라 끝까지 만들기 (끄면 받은 뒤 직접 고르기)
+        </label>
       </div>
     </details>
   );
@@ -466,7 +581,7 @@ export default function VideoApp() {
                 <div>이유: {error}</div>
                 <div>고치는 법: {FIX[failAt]}</div>
                 <div className="row">
-                  <button className="btn btn-primary btn-sm" onClick={retry} disabled={running}>{lastRun.current === "find" ? "다시 소스 찾기 ▶" : "다시 각색하기 ▶"}</button>
+                  <button className="btn btn-primary btn-sm" onClick={retry} disabled={running}>다시 각색하기 ▶</button>
                   {needKey && <Link className="btn btn-secondary btn-sm" href="/connect">API 연결로 가기 →</Link>}
                   {failAt === "fetch" && mode === "home" && (
                     <button className="btn btn-secondary btn-sm" onClick={() => { setShowProg(false); setError(null); setMode("manual"); }}>영상 직접 올리기</button>
@@ -483,7 +598,7 @@ export default function VideoApp() {
         <>
           <h1>영상 콘텐츠 만들기</h1>
           {gateNotice}
-          <p className="lead">주소만 넣으면 같은 제품 소스를 찾아 새 대본·자막·AI 목소리로 다시 만들어 드려요.</p>
+          <p className="lead">주소만 넣고 각색하기를 누르면 같은 제품 영상을 틱톡에서 찾아, 새 대본·자막·AI 목소리로 완성까지 해 드려요.</p>
 
           {error && <div className="notice notice-error" role="alert">{error}</div>}
 
@@ -496,18 +611,18 @@ export default function VideoApp() {
               placeholder="여기에 주소 붙여 넣기"
               value={url}
               onChange={(e) => setUrl(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && start()}
+              onKeyDown={(e) => e.key === "Enter" && startFind()}
               autoComplete="off"
             />
             {options}
             <button className="btn btn-primary btn-huge" onClick={startFind} disabled={running}>
-              소스 찾기 ▶
+              각색하기 ▶
             </button>
             <button className="btn btn-secondary btn-block" onClick={() => start()} disabled={running}>
               원본 영상 그대로 각색하기
             </button>
             <p className="muted small" style={{ margin: 0 }}>
-              <b>소스 찾기</b>: 같은 제품 영상을 틱톡·샤오홍슈·도우인에서 찾아 새 영상으로 만들어요. 주소 얻는 법: 인스타그램 릴스 오른쪽 아래 ⋯ (또는 종이비행기) → <b>링크 복사</b>
+              버튼 한 번이면 끝: 소스 찾기 → 고르기 → 받기 → 이어 붙이기 → 대본·목소리·자막. 주소 얻는 법: 인스타그램 릴스 오른쪽 아래 ⋯ (또는 종이비행기) → <b>링크 복사</b>
             </p>
           </div>
 
@@ -523,12 +638,93 @@ export default function VideoApp() {
         <>
           <h1>소스 찾기</h1>
           {gateNotice}
-          <p className="lead">같은 제품 영상을 찾아 넣고, 쓸 영상을 골라 각색하세요. 여러 개 고르면 고른 순서대로 이어 붙여요.</p>
+          <p className="lead">쓸 영상을 고르고 각색하기를 누르세요. 틱톡에서 찾은 다른 영상으로 바꾸거나, 내 영상을 올려도 돼요.</p>
 
           {error && <div className="notice notice-error" role="alert">{error}</div>}
 
-          <section className="card stack">
-            <h2 style={{ margin: 0 }}>① 검색어로 찾기</h2>
+
+          <section
+            className="card stack"
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              void addFiles(e.dataTransfer.files);
+            }}
+          >
+            <h2 style={{ margin: 0 }}>소스 고르기</h2>
+            <label className="btn btn-primary btn-block">
+              🎬 영상 고르기 (여러 개 한 번에)
+              <input type="file" accept="video/*" multiple hidden onChange={(e) => { void addFiles(e.target.files); e.target.value = ""; }} />
+            </label>
+            <p className="muted small" style={{ margin: 0 }}>PC는 영상 파일을 이 칸에 끌어다 놓아도 돼요. 휴대폰은 갤러리에서 고르면 돼요.</p>
+            <div className="vs-link">
+              <input type="url" value={link} onChange={(e) => setLink(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addLink()} placeholder="또는 틱톡·샤오홍슈·도우인 영상 링크 붙여 넣기" inputMode="url" />
+              <button className="btn btn-secondary" onClick={addLink} disabled={!!adding || !link.trim()}>링크로 넣기</button>
+            </div>
+            {adding && <p className="muted small" style={{ margin: 0 }}>넣는 중… {adding}</p>}
+
+            {found.length > 0 && (
+              <details className="vd-more" open={!sources.length}>
+                <summary>틱톡에서 찾은 영상 {found.length}개 — 눌러서 넣기</summary>
+                <div className="vs-grid" style={{ marginTop: 10 }}>
+                  {found.map((f) => {
+                    const inUse = sources.some((x) => x.id === `tt-${f.id}`);
+                    return (
+                      <div key={f.id} className={`vs-card${inUse ? " on" : ""}`}>
+                        <button
+                          type="button"
+                          className="vs-pick"
+                          disabled={inUse || !!adding}
+                          onClick={async () => {
+                            setAdding(f.title || "틱톡 영상");
+                            const s = await fetchFound(f, () => {}).catch(() => null);
+                            setAdding(null);
+                            if (!s) return setError("이 영상은 받지 못했어요 (가로 영상이거나 지워진 영상). 다른 영상을 골라 주세요.");
+                            setSources((x) => [...x, s]);
+                            setPicked((p) => [...p, s.id]);
+                          }}
+                          title={f.title}
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={f.cover} alt={f.title} referrerPolicy="no-referrer" loading="lazy" />
+                          <span className="vs-num">{inUse ? "✓" : "+"}</span>
+                          <span className="vs-len">{Math.round(f.duration)}초 · ▶ {f.plays >= 10000 ? `${Math.round(f.plays / 1000) / 10}만` : f.plays}</span>
+                        </button>
+                        <div className="vs-meta">
+                          <small title={f.title}>{f.title || `@${f.author}`}</small>
+                          <a className="link-btn" href={f.url} target="_blank" rel="noopener noreferrer">보기</a>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </details>
+            )}
+            {sources.length > 0 && (
+              <div className="vs-grid">
+                {sources.map((x) => {
+                  const n = picked.indexOf(x.id);
+                  return (
+                    <div key={x.id} className={`vs-card${n >= 0 ? " on" : ""}`}>
+                      <button type="button" className="vs-pick" onClick={() => togglePick(x.id)} aria-pressed={n >= 0} title={n >= 0 ? "빼기" : "고르기"}>
+                        <img src={x.thumb} alt={x.name} />
+                        <span className="vs-num">{n >= 0 ? n + 1 : ""}</span>
+                        <span className="vs-len">{Math.round(x.duration)}초</span>
+                      </button>
+                      <div className="vs-meta">
+                        <small title={x.name}>{x.name}</small>
+                        <button type="button" className="link-btn" onClick={() => removeSource(x.id)}>지우기</button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            {sources.length > 0 && <p className="muted small" style={{ margin: 0 }}>누르면 고르기/빼기. 숫자 순서대로 이어 붙여요. 틱톡에서 찾은 소스가 있으면 40초 안으로 고르게 잘라 써요.</p>}
+          </section>
+
+          <details className="card stack vs-search" open={!sources.length}>
+            <summary><h2 style={{ margin: 0, display: "inline" }}>🔎 검색어로 직접 찾기</h2></summary>
             <label className="field-label" htmlFor="product">제품</label>
             <input id="product" type="text" value={terms?.product ?? ""} onChange={(e) => setTerms((t) => ({ ...(t ?? { ko: [], zh: [], en: [] }), product: e.target.value }))} placeholder="예: 접이식 수납박스" />
             {(["zh", "en", "ko"] as const).map((lang) => (
@@ -560,53 +756,10 @@ export default function VideoApp() {
               <b>새 탭에서 열려요.</b> 로그인·로봇 확인은 직접 해 주세요. 마음에 드는 영상은
               <b> 틱톡</b>: 공유 → 동영상 저장 · <b>샤오홍슈</b>: ⋯ → 동영상 저장(保存视频) · <b>도우인</b>: 공유 → 저장(保存本地) 으로 휴대폰·PC에 저장한 뒤 아래에 올려 주세요.
             </div>
-          </section>
-
-          <section
-            className="card stack"
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-              e.preventDefault();
-              void addFiles(e.dataTransfer.files);
-            }}
-          >
-            <h2 style={{ margin: 0 }}>② 소스 넣기</h2>
-            <label className="btn btn-primary btn-block">
-              🎬 영상 고르기 (여러 개 한 번에)
-              <input type="file" accept="video/*" multiple hidden onChange={(e) => { void addFiles(e.target.files); e.target.value = ""; }} />
-            </label>
-            <p className="muted small" style={{ margin: 0 }}>PC는 영상 파일을 이 칸에 끌어다 놓아도 돼요. 휴대폰은 갤러리에서 고르면 돼요.</p>
-            <div className="vs-link">
-              <input type="url" value={link} onChange={(e) => setLink(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addLink()} placeholder="또는 틱톡·샤오홍슈·도우인 영상 링크 붙여 넣기" inputMode="url" />
-              <button className="btn btn-secondary" onClick={addLink} disabled={!!adding || !link.trim()}>링크로 넣기</button>
-            </div>
-            {adding && <p className="muted small" style={{ margin: 0 }}>넣는 중… {adding}</p>}
-
-            {sources.length > 0 && (
-              <div className="vs-grid">
-                {sources.map((x) => {
-                  const n = picked.indexOf(x.id);
-                  return (
-                    <div key={x.id} className={`vs-card${n >= 0 ? " on" : ""}`}>
-                      <button type="button" className="vs-pick" onClick={() => togglePick(x.id)} aria-pressed={n >= 0} title={n >= 0 ? "빼기" : "고르기"}>
-                        <img src={x.thumb} alt={x.name} />
-                        <span className="vs-num">{n >= 0 ? n + 1 : ""}</span>
-                        <span className="vs-len">{Math.round(x.duration)}초</span>
-                      </button>
-                      <div className="vs-meta">
-                        <small title={x.name}>{x.name}</small>
-                        <button type="button" className="link-btn" onClick={() => removeSource(x.id)}>지우기</button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-            {sources.length > 0 && <p className="muted small" style={{ margin: 0 }}>누르면 고르기/빼기. 숫자 순서대로 이어 붙여요 (최대 90초).</p>}
-          </section>
+          </details>
 
           <section className="card stack">
-            <h2 style={{ margin: 0 }}>③ 설정 (선택)</h2>
+            <h2 style={{ margin: 0 }}>설정 (선택)</h2>
             {options}
           </section>
 
@@ -697,7 +850,12 @@ export default function VideoApp() {
           </section>
 
           <div className="row" style={{ marginTop: 16 }}>
-            <button className="btn btn-secondary" onClick={() => start()} disabled={running}>🔄 다시 각색하기</button>
+            <button className="btn btn-secondary" onClick={retryMade} disabled={running}>🔄 다시 각색하기</button>
+            {sources.length > 0 && (
+              <button className="btn btn-secondary" onClick={() => { if (made) URL.revokeObjectURL(made.url); setMade(null); setMode("sources"); window.scrollTo(0, 0); }} disabled={running}>
+                🎬 소스 바꿔서 다시 만들기
+              </button>
+            )}
             <button className="btn btn-secondary" onClick={restart} disabled={running}>처음으로</button>
           </div>
 
