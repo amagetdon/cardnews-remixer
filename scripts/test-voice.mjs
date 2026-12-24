@@ -1,0 +1,87 @@
+// 목소리·컷 규칙 테스트 — node scripts/test-voice.mjs (Node 23+ 는 .ts 를 바로 읽는다)
+// 말 사이 빈 곳이 남거나, 댓글 안내가 끝까지 안 읽히거나, 같은 장면이 반복되거나, 자막이 규칙과 다르게 나뉘면 실패한다.
+import assert from "node:assert/strict";
+import { GAP, innerSilences, layout, polish, stretch, tighten, voicedChunks, forSpeech } from "../lib/video/voice.ts";
+import { breakKorean } from "../lib/video/kbreak.ts";
+import { planCuts, repeatedCuts } from "../lib/video/shots.ts";
+
+const RATE = 24000;
+/** 가짜 말소리: [소리 초, 쉼 초, 소리 초, ...] — 소리는 음성처럼 떨리는 220Hz */
+function speech(parts) {
+  const total = parts.reduce((a, b) => a + b, 0);
+  const x = new Float32Array(Math.round(total * RATE));
+  let t = 0;
+  parts.forEach((d, i) => {
+    const a = Math.round(t * RATE), b = Math.round((t + d) * RATE);
+    if (i % 2 === 0) for (let j = a; j < b; j++) x[j] = 0.5 * Math.sin((2 * Math.PI * 220 * j) / RATE) * (0.6 + 0.4 * Math.sin((2 * Math.PI * 4 * j) / RATE));
+    else for (let j = a; j < b; j++) x[j] = (Math.random() - 0.5) * 0.004; // 숨소리 수준 잡음
+    t += d;
+  });
+  return x;
+}
+const sec = (x) => x.length / RATE;
+let n = 0;
+const test = (name, fn) => { fn(); n++; console.log("ok", name); };
+
+test("앞뒤·중간 쉼이 잘린다", () => {
+  const x = speech([0.5, 0.9, 1.2, 0.6, 0.8, 1.0]); // 앞 0.5 소리? → 첫 항목은 소리, 쉼 0.9 ...
+  const y = tighten(speech([0, 0.6, 1.2, 0.8, 0.9, 0.7]), RATE);
+  assert.ok(Math.abs(sec(y) - (1.2 + 0.9 + GAP.inner + 0.06)) < 0.12, `길이 ${sec(y)}`);
+  assert.equal(innerSilences(y, RATE, 0.3).length, 0);
+  assert.ok(voicedChunks(x, RATE).length >= 3);
+});
+
+test("1.2배 빠르기 — 길이가 1/1.2", () => {
+  const x = speech([3]);
+  const y = stretch(x, RATE, 1.2);
+  assert.ok(Math.abs(sec(y) - 3 / 1.2) < 0.06, `길이 ${sec(y)}`);
+});
+
+test("이어 붙이면 말 사이 빈 곳이 0.15초 이하, 댓글 안내는 끝까지 + 0.4초", () => {
+  const clips = [[0.3, 1.4, 0.5], [0.2, 1.1, 0.6], [0.4, 0.9, 0.3], [0.2, 1.6, 0.8]].map((p) => polish(speech([0, ...p]), RATE, 1.2));
+  const lay = layout(clips.map(sec));
+  const total = lay.total;
+  // 실제로 섞어 보고 재기
+  const mix = new Float32Array(Math.round(total * RATE));
+  clips.forEach((c, i) => mix.set(c, Math.round(lay[i].start * RATE)));
+  const gaps = innerSilences(mix, RATE, 0.15);
+  assert.equal(gaps.length, 0, `빈 곳 ${JSON.stringify(gaps)}`);
+  const cta = lay[lay.length - 1];
+  assert.ok(cta.end <= total - 0.39, "댓글 안내가 끝나기 전에 영상이 끝나면 안 됨");
+  assert.ok(Math.abs(total - (cta.end + 0.4)) < 1e-6);
+});
+
+test("댓글 안내가 잘리는 경우를 잡아낸다 (일부러 짧게)", () => {
+  const lay = layout([1, 1, 1.5]);
+  const cut = lay.total - 0.6; // 영상을 일찍 끝냈다고 치면
+  assert.ok(lay[2].end > cut, "이 경우는 잘린 것으로 판정돼야 함");
+});
+
+test("영어는 읽는 소리로, 마침표·이모지는 빼고", () => {
+  assert.equal(forSpeech("AI로 DM 보내요."), "에이아이로 디엠 보내요");
+  assert.equal(forSpeech("살림 끝났어요 ✨"), "살림 끝났어요");
+});
+
+const measure = (s) => [...s].reduce((w, ch) => w + (ch === " " ? 14 : /[ㄱ-힝]/.test(ch) ? 50 : 28), 0);
+test("한국어 줄 나누기 — 관형형 안은 안 끊고, 연결어미·화제 뒤에서 끊는다", () => {
+  const a = breakKorean("매일 쓰는 제품인데 생각보다 훨씬 간편하더라구요", measure, 780, 16);
+  for (const l of a) assert.ok(l.replace(/\s/g, "").length <= 16, l);
+  assert.ok(!a.some((l) => l.endsWith("쓰는")), `관형형에서 끊김: ${a.join(" | ")}`);
+  assert.equal(a[0], "매일 쓰는 제품인데", a.join(" | "));
+  const b = breakKorean("친구가 알려줘서 써 봤는데 진짜 손이 하나도 안 아파요.", measure, 780, 16);
+  assert.ok(b.every((l) => !/\.$/.test(l)), "마침표 제거");
+  assert.equal(b.join(" "), "친구가 알려줘서 써 봤는데 진짜 손이 하나도 안 아파요");
+  console.log("   ", a.join(" | "), "/", b.join(" | "));
+});
+
+test("컷: 자막 수 = 컷 수, 같은 장면 반복 없음, 앞 컷과 이어지지 않음", () => {
+  const durs = [1.2, 1.0, 1.4, 0.9, 1.1, 1.3, 1.6];
+  const starts = durs.reduce((a, d, i) => [...a, i ? a[i - 1] + durs[i - 1] : 0], []);
+  const wants = [2, 2.5, 6, 6.2, 11, 14, 2];
+  const cuts = planCuts(wants, durs, starts, 20);
+  assert.equal(cuts.length, durs.length);
+  assert.equal(repeatedCuts(cuts), 0);
+  for (let i = 1; i < cuts.length; i++) assert.ok(Math.abs(cuts[i].from - (cuts[i - 1].from + cuts[i - 1].dur)) >= 0.5, `이어짐 ${i}`);
+});
+
+console.log(`\n${n}개 통과`);

@@ -10,7 +10,9 @@
     "test:e2e": "node scripts/e2e.cjs",
     "test:template": "node scripts/e2e-template.cjs",
     "test:ai": "node scripts/test-ai.mjs",
-    "test:oneline": "node scripts/test-oneline.mjs"
+    "test:oneline": "node scripts/test-oneline.mjs",
+    "test:voice": "node scripts/test-voice.mjs",
+    "test:script": "node --import ./scripts/ts-resolve.mjs scripts/test-script.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

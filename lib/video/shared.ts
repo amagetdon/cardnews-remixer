@@ -1,6 +1,9 @@
 /** 영상 만들기 — 화면·서버 공통 (서버 전용 openai 를 부르지 않는 것만) */
-export type Line = { start: number; end: number; text: string };
-export type VideoPlan = { hook: string[]; lines: Line[]; caption: string; cta: string };
+/** scene = 그 줄에 보여 줄 원본 장면 시각(초, AI 가 뜻에 맞춰 고름). 없으면 start */
+export type Line = { start: number; end: number; text: string; scene?: number };
+/** 대본 품질 기록 — 저장 전 검사에 남은 문제, 장면 맞춤 결과(좋음·애매·없음), 고친 줄·뺀 줄 */
+export type PlanQuality = { issues: string[]; rewrote?: boolean; fit?: { good: number; weak: number; none: number }; adjusted?: number[]; omitted?: number[]; score?: number };
+export type VideoPlan = { hook: string[]; lines: Line[]; caption: string; cta: string; persona?: { id: string; name: string }; quality?: PlanQuality };
 
 export const CTA_SECONDS = 2.5;
 
@@ -10,10 +13,14 @@ export function ctaText(keyword: string) {
 }
 
 /** 줄마다 끝 시각 = 다음 줄 시작 (마지막 줄은 CTA 전까지) */
-export function withEnds(lines: { start: number; text: string }[], duration: number): Line[] {
+export function withEnds(lines: { start: number; text: string; scene?: number }[], duration: number): Line[] {
   const last = Math.max(1, duration - CTA_SECONDS);
   const s = lines
-    .map((l) => ({ start: Math.max(0, Math.min(last - 0.5, Number(l.start) || 0)), text: String(l.text || "").trim() }))
+    .map((l) => {
+      const start = Math.max(0, Math.min(last - 0.5, Number(l.start) || 0));
+      const sc = Number(l.scene);
+      return { start, text: String(l.text || "").trim().replace(/[.。]+$/, ""), scene: Number.isFinite(sc) ? Math.max(0, Math.min(duration - 0.3, sc)) : start };
+    })
     .filter((l) => l.text)
     .sort((a, b) => a.start - b.start);
   return s.map((l, i) => ({ ...l, end: i + 1 < s.length ? Math.max(l.start + 0.6, s[i + 1].start) : last }));

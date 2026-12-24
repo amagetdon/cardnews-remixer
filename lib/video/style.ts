@@ -38,6 +38,8 @@ export type TextStyle = {
   bg: string;
   /** 자리 (화면 높이 비율). 상단 카피는 글 덩어리의 위쪽, 자막·댓글 안내는 아래쪽 기준 */
   y: number;
+  /** outline 모드 테두리 두께 (글자 크기 대비, 없으면 0.19) */
+  stroke?: number;
 };
 export type WatermarkStyle = {
   on: boolean;
@@ -65,6 +67,8 @@ export type VideoTemplate = {
   sub: TextStyle;
   cta: TextStyle;
   wm: WatermarkStyle;
+  /** [광고] 표시 글꼴 (없으면 프리텐다드) */
+  adFont?: string;
 };
 
 const WM: WatermarkStyle = { on: true, font: "pretendard", size: 30, color: "#ffffff", opacity: 0.6, x: "center", y: 0.775 };
@@ -132,6 +136,18 @@ export const VIDEO_TEMPLATES: VideoTemplate[] = [
     sub: { font: "dohyeon", weight: 400, size: 52, color: "#ffffff", mode: "outline", bg: "#000000", y: 0.74 },
     cta: { font: "dohyeon", weight: 400, size: 56, color: "#D6FF3A", mode: "outline", bg: "#000000", y: 0.74 },
     wm: { ...WM, font: "dohyeon" },
+  },
+  {
+    // 집콕(@zip.kok_) 쇼핑숏폼에서 검증한 스타일 (캡컷 레퍼런스 0922_2): 본문 KCC간판체 흰 글씨 + 검정 테두리, [광고]·워터마크는 배민 연성체.
+    // 전환·애니메이션 없이 글꼴·싱크·속도로. KCC간판체(한국저작권위원회)·배민 연성체 모두 무료 상업 사용·웹 임베딩 가능 글꼴.
+    id: "v-zipkok",
+    name: "집콕 스타일",
+    builtin: true,
+    hook: { font: "KCCGanpan", weight: 400, size: 68, color: "#ffffff", accent: "#ffffff", mode: "outline", bg: "#000000", y: 0.178, stroke: 0.14 },
+    sub: { font: "KCCGanpan", weight: 400, size: 58, color: "#ffffff", mode: "outline", bg: "#000000", y: 0.74, stroke: 0.14 },
+    cta: { font: "KCCGanpan", weight: 400, size: 60, color: "#ffffff", mode: "outline", bg: "#000000", y: 0.74, stroke: 0.14 },
+    wm: { ...WM, font: "BMYEONSUNG", size: 32, opacity: 0.75 },
+    adFont: "BMYEONSUNG",
   },
 ];
 
@@ -303,7 +319,7 @@ export function drawStyledText(ctx: CanvasRenderingContext2D, text: string | str
       ctx.shadowColor = "rgba(0,0,0,0.5)";
       ctx.shadowBlur = Math.round(s.size * 0.22);
       ctx.shadowOffsetY = 3;
-      ctx.lineWidth = Math.max(6, Math.round(s.size * 0.19));
+      ctx.lineWidth = Math.max(6, Math.round(s.size * (s.stroke ?? 0.19)));
       ctx.strokeStyle = s.bg;
       ctx.strokeText(l, TEXT_CX, cy);
       ctx.restore();
@@ -346,10 +362,10 @@ export function drawWatermark(ctx: CanvasRenderingContext2D, wm: WatermarkStyle,
 }
 
 /** [광고] 표시 — 안전 영역 안 왼쪽 위 (상단 카피 바로 위) */
-export function drawAdBadge(ctx: CanvasRenderingContext2D, a: AdStyle = DEFAULT_AD) {
+export function drawAdBadge(ctx: CanvasRenderingContext2D, a: AdStyle = DEFAULT_AD, font = "pretendard") {
   if (!a.on) return;
   ctx.save();
-  ctx.font = `700 ${a.size}px ${fontStack("pretendard")}`;
+  ctx.font = `${font === "pretendard" ? 700 : 400} ${a.size}px ${fontStack(font)}`;
   const w = ctx.measureText(a.text).width + a.size * 0.9;
   const h = Math.round(a.size * 1.45);
   const x = a.x === "center" ? TEXT_CX - w / 2 : X0 + 8;

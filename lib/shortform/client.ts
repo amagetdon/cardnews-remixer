@@ -25,6 +25,8 @@ export type Overlay = {
   wmLogo?: HTMLImageElement | null;
   /** [광고] 표시 모양 (켜고 끄기는 ad) */
   adStyle?: AdStyle;
+  /** 댓글 안내가 나오는 시각(초, 완성 영상 기준). 없으면 끝에서 CTA_SECONDS 전 */
+  ctaAt?: number;
 };
 
 export const W = 1080;
@@ -179,8 +181,8 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, o: Overlay, t: number
   // 디자인 템플릿대로 — 한 영상 안에서는 글자 크기·자리가 늘 같다 (인스타 화면에 가리는 곳은 피해서)
   const tpl = o.tpl ?? DEFAULT_VIDEO_TEMPLATE;
   if (o.hook.some(Boolean)) drawStyledText(ctx, o.hook.filter(Boolean), tpl.hook, "top");
-  if (o.ad) drawAdBadge(ctx, o.adStyle ? { ...o.adStyle, on: true } : undefined);
-  const ctaOn = duration > 0 && t >= duration - CTA_SECONDS;
+  if (o.ad) drawAdBadge(ctx, o.adStyle ? { ...o.adStyle, on: true } : undefined, tpl.adFont);
+  const ctaOn = o.ctaAt !== undefined ? t >= o.ctaAt : duration > 0 && t >= duration - CTA_SECONDS;
   if (ctaOn) drawStyledText(ctx, o.cta, tpl.cta, "bottom");
   else {
     const s = o.subtitles.find((x) => t >= x.start && t < x.end);
@@ -266,7 +268,8 @@ function eraseMarks(ctx: CanvasRenderingContext2D, r: Rect, boxes: Box[], t: num
 }
 
 /** 한 장면 완성본 그리기: 원본 → 작은 표시 지우기 → 새 자막(원본 자막 자리 덮기) */
-export function drawComposite(ctx: CanvasRenderingContext2D, layer: HTMLCanvasElement, v: HTMLVideoElement, o: Overlay) {
+/** clock = 완성 영상 기준 시각·길이 (컷 편집할 때). 없으면 원본 영상 시각 */
+export function drawComposite(ctx: CanvasRenderingContext2D, layer: HTMLCanvasElement, v: HTMLVideoElement, o: Overlay, clock?: { t: number; dur: number }) {
   const r = coverRect(v.videoWidth, v.videoHeight);
   ctx.fillStyle = "#000";
   ctx.fillRect(0, 0, W, H);
@@ -275,7 +278,7 @@ export function drawComposite(ctx: CanvasRenderingContext2D, layer: HTMLCanvasEl
   ctx.drawImage(v, r.x, r.y, r.w, r.h);
   eraseMarks(ctx, r, o.boxes, v.currentTime);
   blurSlots(ctx, r, o.boxes, v.currentTime);
-  drawOverlay(layer.getContext("2d")!, o, v.currentTime, v.duration || 0, v.videoWidth, v.videoHeight);
+  drawOverlay(layer.getContext("2d")!, o, clock?.t ?? v.currentTime, clock?.dur ?? (v.duration || 0), v.videoWidth, v.videoHeight);
   ctx.drawImage(layer, 0, 0);
 }
 

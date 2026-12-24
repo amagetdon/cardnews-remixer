@@ -5,9 +5,14 @@ import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { DIRTY_ATTR } from "@/components/SiteNav";
 import { analyzeVideo, loadVideo, postJson, textCoverage, type Box, type Overlay } from "@/lib/shortform/client";
-import { decodeClips, fitLines, renderVideo } from "@/lib/video/render";
+import { checkSilence, decodeClips, grabFrames, renderEdited, renderVideo } from "@/lib/video/render";
+import type { SceneReview } from "@/lib/video/writer";
 import { concatVideos, sourceThumb } from "@/lib/video/concat";
 import { canClean, cleanVideo } from "@/lib/video/clean";
+import { breakKorean } from "@/lib/video/kbreak";
+import { planCuts, repeatedCuts, type Cut } from "@/lib/video/shots";
+import { DEFAULT_SPEED, SPEEDS, forSpeech, layout, polish } from "@/lib/video/voice";
+import { allPersonas, lengthRange, loadPicked, savePicked, type Persona } from "@/lib/video/persona";
 import { CTA_SECONDS, VOICES, rankFound, readableLines, type FoundVideo, type Line, type SearchTerms, type VideoPlan } from "@/lib/video/shared";
 import {
   AD_OFF_NOTICE,
@@ -71,15 +76,37 @@ const SEARCH: { key: string; label: string; langs: ("ko" | "zh" | "en")[]; url: 
   { key: "douyin", label: "도우인", langs: ["zh"], url: (q) => `https://www.douyin.com/search/${encodeURIComponent(q)}?type=video` },
 ];
 const OPT_KEY = "video.options.v2"; // v2: 기본 댓글 키워드 '나도'
-type Options = { keyword: string; voice: string; narration: boolean; ad: boolean; autoPick: boolean; captionAd: boolean; clean: boolean };
-const DEFAULT_OPT: Options = { keyword: "나도", voice: "coral", narration: true, ad: true, autoPick: true, captionAd: true, clean: true };
+type Options = { keyword: string; voice: string; narration: boolean; ad: boolean; autoPick: boolean; captionAd: boolean; clean: boolean; speed: number };
+const DEFAULT_OPT: Options = { keyword: "나도", voice: "coral", narration: true, ad: true, autoPick: true, captionAd: true, clean: true, speed: DEFAULT_SPEED };
 /** 자동으로 고르는 소스 수 */
-const AUTO_PICK = 3;
+const AUTO_PICK = 4; // 소스 3~4개면 영상 하나 충분 (캡컷 자동컷 경험)
 /** 박힌 글자가 이보다 많으면(화면 넓이×시간 비율) '글자 많은 영상'으로 보고 뒤로 보낸다 */
 const TEXT_HEAVY = 0.05;
 
 /** 소스 찾기에서 넣은 영상 하나 */
 type Src = { id: string; src: string; name: string; thumb: string; duration: number; text?: number; size?: string };
+
+/**
+ * 페르소나별 대본 중 장면과 가장 잘 맞는 순 (타임투 방식) — 같은 장면 반복 없이 컷을 미리 짜 보고,
+ * 원하는 장면에서 1초 넘게 밀려난 줄(맞는 컷이 없는 줄)이 적고 길이가 페르소나 범위 안인 것이 먼저.
+ * 밀려난 줄은 그 자리 장면으로 고쳐 둔다 (맞지 않는 줄 조정).
+ */
+function rankPlans(plans: VideoPlan[], srcDur: number, personas: Persona[]): VideoPlan[] {
+  const scored = plans.map((p) => {
+    const durs = p.lines.map((l) => Math.max(0.6, l.text.replace(/\s/g, "").length / 7));
+    const starts = durs.reduce<number[]>((a, d, i) => [...a, i ? a[i - 1] + durs[i - 1] : 0], []);
+    const wants = p.lines.map((l) => l.scene ?? l.start);
+    const cuts = planCuts(wants, durs, starts, srcDur);
+    const miss = cuts.filter((c, i) => Math.abs(c.from - Math.min(wants[i], Math.max(0, srcDur - durs[i]))) > 1).length;
+    const per = personas.find((x) => x.id === p.persona?.id);
+    const r = lengthRange(per?.length ?? "150~260자");
+    const len = p.lines.reduce((a, l) => a + l.text.replace(/\s/g, "").length, 0);
+    const off = len < r.min ? (r.min - len) / 20 : len > r.max ? (len - r.max) / 20 : 0;
+    const fixed = { ...p, lines: p.lines.map((l, i) => ({ ...l, scene: cuts[i].from })) };
+    return { p: fixed, s: miss + off };
+  });
+  return scored.sort((a, b) => a.s - b.s).map((x) => x.p);
+}
 
 type Made = {
   src: string;
@@ -88,6 +115,11 @@ type Made = {
   duration: number;
   url: string;
   ext: string;
+  /** 굽고 나서 자동 검사 — 말 사이 0.3초 넘는 빈 곳, 길이, 댓글 안내가 끝까지 읽혔는지 */
+  check?: { gaps: number; length: number; ctaFull: boolean; cuts: number; subs: number; repeats: number } | null;
+  /** 굽고 나서 AI 장면 점수 — 평균(1~5), 낮은 장면 수, 바꾼 장면 수 */
+  review?: { avg: number; low: number; swapped: number } | null;
+  frames?: { t: number; dataUrl: string }[];
 };
 
 /**
@@ -116,6 +148,8 @@ export default function VideoApp() {
   const [failAt, setFailAt] = useState<StepKey | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [made, setMade] = useState<Made | null>(null);
+  /** 페르소나별 대본 (장면과 잘 맞는 순) — 결과 화면 '다른 페르소나로 보기' */
+  const [alts, setAlts] = useState<VideoPlan[]>([]);
   const [running, setRunning] = useState(false);
   const [copied, setCopied] = useState(false);
   const started = useRef(false);
@@ -209,7 +243,7 @@ export default function VideoApp() {
    */
   const make = async (
     link = url,
-    again?: { src: string; plan: VideoPlan; boxes: Box[]; duration: number },
+    again?: { src: string; plan: VideoPlan; boxes: Box[]; duration: number; frames?: { t: number; dataUrl: string }[] },
     fromSources?: Src[],
     cont?: { perSec: number; maxSec: number; caption: string; continued?: boolean },
   ) => {
@@ -242,6 +276,8 @@ export default function VideoApp() {
     };
     try {
       let src: string, plan: VideoPlan, boxes: Box[], duration: number;
+      /** 장면 후보 사진 (시각 + 작은 사진) — 굽고 나서 장면 점수·바꾸기에 쓴다 */
+      let cands: { t: number; dataUrl: string }[] = again?.frames ?? [];
       if (again) {
         ({ src, plan, boxes, duration } = again);
       } else {
@@ -281,42 +317,78 @@ export default function VideoApp() {
         duration = v.duration;
         if (duration > 90) throw new Error("90초가 넘는 영상은 못 만들어요.");
         const a = await analyzeVideo(v, (f) => prog.tick("analyze", f));
+        cands = a.frames.map((f) => ({ t: f.t, dataUrl: f.small }));
         boxes = a.boxes;
         prog.set("analyze", "done");
 
         go("script");
-        plan = await postJson<VideoPlan>("/api/video/plan", {
+        // 고른 페르소나마다 대본을 하나씩 동시에 쓰고, 장면과 가장 잘 맞는 것을 고른다 (나머지는 '다른 페르소나로 보기')
+        const pickIds = loadPicked();
+        const personas = pickIds.map((id) => allPersonas().find((x) => x.id === id)).filter((x): x is Persona => !!x);
+        prog.tick("script", 0.1, `페르소나 ${personas.length}개(${personas.map((x) => x.name).join("·")})로 대본을 동시에 쓰는 중`);
+        const res = await postJson<{ plans: VideoPlan[] }>("/api/video/plan", {
+          personas,
+          speed: opt.speed,
           frames: a.frames.map((f) => ({ t: f.t, dataUrl: f.small })),
           caption,
           keyword: opt.keyword.trim(),
           // 자막은 무조건 한 줄 — 고른 템플릿 글자 크기로 한 줄에 들어가는 글자 수를 계산해 AI 에게 알려 준다
           maxChars: (() => {
             const st = loadActiveVideoTemplate().sub;
-            return maxCharsFor(measurerFor(st), lineMaxW(st));
+            return Math.min(16, maxCharsFor(measurerFor(st), lineMaxW(st)));
           })(),
           duration,
           slots: boxes.filter((b) => b.kind === "subtitle").map((b) => ({ start: b.start, end: b.end, y: b.y + b.h / 2 })),
         });
+        // 서버가 컷 맞춤 심사로 정렬해 왔으면 그 순서, 아니면(데모) 여기서 미리 컷을 짜 보고 정렬
+        let ranked = res.plans.every((x) => x.quality?.score !== undefined) ? res.plans : rankPlans(res.plans, duration, personas);
         // 캡션 첫 줄 광고 문구 (설정에서 끌 수 있음, 기본 켬)
-        if (opt.captionAd) plan = { ...plan, caption: withAdCaption(plan.caption) };
+        if (opt.captionAd) ranked = ranked.map((x) => ({ ...x, caption: withAdCaption(x.caption) }));
+        plan = ranked[0];
+        setAlts(ranked);
         prog.set("script", "done");
       }
 
       let narration: { lines: Line[]; clips: AudioBuffer[] } | null = null;
       // 목소리를 끄고 만들면 자막은 읽는 속도에 맞춰 보여 준다
       let lines = opt.narration ? plan.lines : readableLines(plan.lines, duration);
+      /** 컷 편집 (목소리를 켰을 때) — 자막 1줄 = 목소리 1조각 = 화면 1컷, 빈 곳 없이 이어 붙임 */
+      let edit: { cuts: { at: number; from: number; dur: number }[]; total: number; ctaAt: number } | null = null;
       if (opt.narration) {
         go("voice");
-        // 마지막 댓글 안내(CTA)도 목소리로 읽는다
-        const { audio } = await postJson<{ audio: string[] }>("/api/video/tts", { lines: [...lines.map((l) => l.text), plan.cta], voice: opt.voice });
-        prog.tick("voice", 0.8);
-        const all = audio.every(Boolean) ? await decodeClips(audio) : [];
-        if (all.length) {
-          const ctaClip = all.pop()!;
-          lines = fitLines(lines, all, duration, CTA_SECONDS);
-          const lastEnd = lines.length ? lines[lines.length - 1].end : 0;
-          const ctaStart = Math.min(Math.max(0, duration - 1), Math.max(duration - CTA_SECONDS, lastEnd + 0.05));
-          narration = { lines: [...lines, { text: plan.cta, start: ctaStart, end: duration }], clips: [...all, ctaClip] };
+        // ① 긴 줄은 먼저 한국어 규칙으로 한 줄씩 나눈다 — 나눈 조각마다 따로 읽고 따로 컷
+        const subSt = loadActiveVideoTemplate().sub;
+        const meas = measurerFor(subSt);
+        const mw = lineMaxW(subSt);
+        const parts = plan.lines.flatMap((l) => {
+          const ps = breakKorean(l.text, meas, mw, 16);
+          const span = Math.max(0.8, l.end - l.start);
+          return ps.map((text, j) => ({ text, scene: (l.scene ?? l.start) + (j * Math.min(1.5, span)) / Math.max(1, ps.length) }));
+        });
+        // ② 줄마다 읽기 (영어는 읽는 소리로, 마침표·이모지 빼고). 마지막은 댓글 안내 — 따로 한 줄
+        const { audio } = await postJson<{ audio: string[] }>("/api/video/tts", { lines: [...parts.map((p) => forSpeech(p.text)), forSpeech(plan.cta)], voice: opt.voice });
+        prog.tick("voice", 0.6, "말 사이 빈 곳을 자르고 빠르기를 맞추는 중");
+        const raw = audio.every(Boolean) ? await decodeClips(audio) : [];
+        if (raw.length === parts.length + 1) {
+          // ③ 앞뒤·중간 쉼과 숨소리를 자르고 1.2배(설정) — 음 높이는 그대로
+          const speed = Math.min(1.5, Math.max(1, opt.speed || DEFAULT_SPEED));
+          const clips = raw.map((b) => {
+            const y = polish(b.getChannelData(0), b.sampleRate, speed);
+            const nb = new AudioBuffer({ length: Math.max(1, y.length), sampleRate: b.sampleRate, numberOfChannels: 1 });
+            nb.copyToChannel(y as Float32Array<ArrayBuffer>, 0);
+            return nb;
+          });
+          // ④ 빈 곳 없이 이어 놓기 (줄 사이 0.06초), 댓글 안내는 끝까지 읽고 0.4초 뒤 끝
+          const lay = layout(clips.map((c) => c.duration));
+          const total = lay.total!;
+          const ctaAt = lay[lay.length - 1].start;
+          lines = parts.map((p, i) => ({ text: p.text, start: lay[i].start, end: lay[i + 1].start, scene: p.scene }));
+          // ⑤ 컷: 줄마다 AI 가 고른 장면, 같은 장면 반복 없이. 댓글 안내 컷은 첫 줄(후킹) 장면 근처 = 제품이 잘 보이는 곳
+          const starts = lay.map((x) => x.start);
+          const durs = starts.map((st, i) => (starts[i + 1] ?? total) - st);
+          const cuts = planCuts([...parts.map((p) => p.scene), parts[0]?.scene ?? 0], durs, starts, duration);
+          edit = { cuts, total, ctaAt };
+          narration = { lines: [...lines, { text: plan.cta, start: ctaAt, end: total }], clips };
         }
         prog.set("voice", "done");
       }
@@ -324,20 +396,62 @@ export default function VideoApp() {
       go("render");
       // 고른 디자인 템플릿 그대로 (글꼴을 먼저 받아 둬야 캔버스에 제대로 그려진다)
       const tpl = loadActiveVideoTemplate();
-      await loadFonts([tpl.hook, tpl.sub, tpl.cta].map((x) => ({ id: x.font, w: x.weight })).concat([{ id: tpl.wm.font, w: 700 }]), `${plan.hook.join(" ")} ${plan.cta} @`).catch(() => {});
+      await loadFonts([tpl.hook, tpl.sub, tpl.cta].map((x) => ({ id: x.font, w: x.weight })).concat([{ id: tpl.wm.font, w: 700 }], tpl.adFont ? [{ id: tpl.adFont, w: 400 }] : []), `${plan.hook.join(" ")} ${plan.cta} @`).catch(() => {});
       const wm = loadWatermark();
       const wmLogo = wm.logo ? await loadImage(wm.logo).catch(() => null) : null;
       // 자막은 무조건 한 줄 — 넘치는 줄은 어절에서 나눠 시간을 나눈 여러 개의 한 줄 자막으로 (글자 크기는 그대로)
       const subs = splitTimed(lines, measurerFor(tpl.sub), lineMaxW(tpl.sub));
       const adNow = loadAd();
-      const overlay: Overlay = { hook: plan.hook, subtitles: subs, cta: plan.cta, ad: adNow.on, adStyle: adNow, boxes, tpl, wmText: wm.text, wmLogo };
-      const { blob, ext } = await renderVideo(src, overlay, narration, (f) => prog.tick("render", f));
+      const overlay: Overlay = { hook: plan.hook, subtitles: subs, cta: plan.cta, ad: adNow.on, adStyle: adNow, boxes, tpl, wmText: wm.text, wmLogo, ctaAt: edit?.ctaAt };
+      /** 굽기 + 자동 검사 — 말 사이 빈 곳(0.3초 넘게), 댓글 안내가 끝까지 나왔는지, 컷 수 = 자막 수, 같은 장면 반복 */
+      const bake = async (cuts?: Cut[]) => {
+        const r =
+          narration && edit && cuts
+            ? await renderEdited(src, overlay, narration, cuts, edit.total, (f) => prog.tick("render", f))
+            : await renderVideo(src, overlay, narration, (f) => prog.tick("render", f));
+        let ck: Made["check"] = null;
+        if (narration && edit && cuts) {
+          const c = await checkSilence(r.blob);
+          if (c) ck = { gaps: c.gaps.length, length: c.length, ctaFull: c.length - c.lastVoiceEnd >= 0.2, cuts: cuts.length, subs: narration.lines.length, repeats: repeatedCuts(cuts) };
+        }
+        return { ...r, check: ck };
+      };
+      let baked = await bake(edit?.cuts);
+      // 굽고 나서 장면 점수 (말과 맞는지·화질·흐름 1~5) — 낮은 장면은 후보 중에서 바꿔 한 번 더 굽는다
+      let review: Made["review"] = null;
+      if (narration && edit && cands.length) {
+        try {
+          prog.tick("render", 1, "완성본 장면을 AI 가 하나씩 점수 매기는 중");
+          const shots = await grabFrames(baked.blob, edit.cuts.map((c) => c.at + c.dur / 2));
+          const { scenes } = await postJson<{ scenes: SceneReview }>("/api/video/review", {
+            cuts: shots.map((dataUrl, k) => ({ n: k + 1, text: narration!.lines[k]?.text ?? "", dataUrl })),
+            candidates: cands,
+          });
+          const avg = scenes.length ? scenes.reduce((m, x) => m + (x.match + x.quality + x.flow) / 3, 0) / scenes.length : 0;
+          const low = scenes.filter((x) => Math.min(x.match, x.quality, x.flow) <= 2 && x.swap >= 0 && x.n >= 1 && x.n <= edit!.cuts.length);
+          review = { avg: Math.round(avg * 10) / 10, low: low.length, swapped: 0 };
+          if (low.length) {
+            const wants = edit.cuts.map((c) => c.from);
+            for (const x of low) wants[x.n - 1] = x.swap;
+            const cuts = planCuts(wants, edit.cuts.map((c) => c.dur), edit.cuts.map((c) => c.at), duration);
+            prog.set("render", "run");
+            prog.tick("render", 0, `점수 낮은 장면 ${low.length}개를 바꿔 다시 굽는 중`);
+            baked = await bake(cuts);
+            edit = { ...edit, cuts };
+            review.swapped = low.length;
+          }
+        } catch (e) {
+          console.warn("[review]", e);
+        }
+      }
+      const { blob, ext, check } = baked;
+      if (check) console.info("[check]", check, review);
       prog.set("render", "done");
 
       go("finish");
       const out = URL.createObjectURL(blob);
       prog.set("finish", "done");
-      setMade({ src, plan: { ...plan, lines }, boxes, duration, url: out, ext });
+      setMade({ src, plan: { ...plan, lines }, boxes, duration, url: out, ext, check, review, frames: cands });
       setShowProg(false);
     } catch (e) {
       prog.set(at, "fail");
@@ -463,6 +577,7 @@ export default function VideoApp() {
       go("download");
       // 글자가 화면을 많이 덮은 영상(제품 설명 글 범벅)은 뒤로 — 깨끗한 영상이 모자랄 때만 쓴다 (쓰면 그 글자 자리는 흐리게 지워진다)
       const want = Math.min(AUTO_PICK, ranked.length);
+      const willClean = opt.clean !== false && (await canClean());
       const clean: Src[] = [];
       const busy: Src[] = [];
       const tries = ranked.slice(0, want + 6);
@@ -471,8 +586,8 @@ export default function VideoApp() {
         prog.tick("download", have / want, `영상 받는 중 ${have + 1}/${want}${k >= want ? " (글자 많은 영상은 건너뛰는 중)" : ""}`);
         const s = await fetchFound(tries[k], (x) => prog.tick("download", (have + x) / want)).catch(() => null);
         if (!s) continue;
-        // 글자 지우기를 켜 두면 글자 많은 영상도 그대로 쓴다 (지우니까) — 거르기는 끈 때만
-        (opt.clean === false && (s.text ?? 0) > TEXT_HEAVY ? busy : clean).push(s);
+        // 글자 지우기가 실제로 돌 때만 글자 많은 영상도 그대로 쓴다 — 꺼져 있거나 이 브라우저가 못 지우면(WebGPU 없음) 걸러 낸다
+        (!willClean && (s.text ?? 0) > TEXT_HEAVY ? busy : clean).push(s);
       }
       busy.sort((a, b) => (a.text ?? 0) - (b.text ?? 0));
       const got = [...clean, ...busy].slice(0, want);
@@ -493,8 +608,8 @@ export default function VideoApp() {
       }
       lastRun.current = "auto";
       setRunning(false);
-      // 원본 길이에 맞춰 소스마다 고르게 (12~40초)
-      const maxSec = Math.min(40, Math.max(12, refDur));
+      // 컷 편집에 쓸 화면은 넉넉히 (목소리가 보통 25~35초, 같은 장면 반복 없게) — 소스마다 고르게, 최대 48초
+      const maxSec = Math.min(48, Math.max(30, refDur));
       await make(target, undefined, got, { perSec: maxSec / got.length, maxSec, caption, continued: true });
       setMode("sources"); // '소스 바꿔서 다시 만들기'를 누르면 이 소스들로 돌아온다
     } catch (e) {
@@ -709,6 +824,17 @@ export default function VideoApp() {
             ))}
           </select>
         </label>
+        <label>
+          <span>말 빠르기</span>
+          <select value={opt.speed} onChange={(e) => setO({ speed: Number(e.target.value) })} disabled={!opt.narration}>
+            {SPEEDS.map((x) => (
+              <option key={x} value={x}>
+                {x.toFixed(1)}배{x === DEFAULT_SPEED ? " (기본)" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+        <PersonaPick />
         <label className="vd-check">
           <input type="checkbox" checked={opt.narration} onChange={(e) => setO({ narration: e.target.checked })} /> AI 목소리 넣기 (원본 소리는 항상 빠지고 이 목소리만 들어가요. 끄면 소리 없는 영상)
         </label>
@@ -987,6 +1113,36 @@ export default function VideoApp() {
             <br />
             {opt.narration ? "🔈 원본 소리는 빠지고 AI 목소리만 들어가요. 인스타에서 음악을 더해 보세요." : "🔇 소리 없이 나와요. 인스타에서 음악을 더해 보세요."}
           </p>
+          {alts.length > 1 && (
+            <div className="vd-persona-tabs" role="tablist" aria-label="다른 페르소나로 보기">
+              <span className="muted small">다른 페르소나로 보기</span>
+              <div className="vt-tabs">
+                {alts.map((x, i) => {
+                  const on = (made.plan.persona?.id ?? alts[0].persona?.id) === x.persona?.id;
+                  return (
+                    <button
+                      key={x.persona?.id ?? i}
+                      type="button"
+                      role="tab"
+                      aria-selected={on}
+                      className={`btn btn-sm ${on ? "btn-primary" : "btn-secondary"}`}
+                      disabled={running || on}
+                      onClick={() => make(url, { src: made.src, plan: x, boxes: made.boxes, duration: made.duration, frames: made.frames })}
+                    >
+                      {x.persona?.name ?? `대본 ${i + 1}`}
+                      {i === 0 ? " · 추천" : ""}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+          {made.check && (
+            <p className="muted small" style={{ margin: "0 0 12px" }}>
+              자동 검사: 말 사이 빈 곳 {made.check.gaps === 0 ? "없음 ✓" : `${made.check.gaps}곳 ⚠️`} · 길이 {made.check.length.toFixed(1)}초 · 댓글 안내 {made.check.ctaFull ? "끝까지 ✓" : "잘림 ⚠️"} · 컷 {made.check.cuts}개 = 자막 {made.check.subs}줄{made.check.repeats ? ` · 겹친 장면 ${made.check.repeats}` : " · 같은 장면 반복 없음"}
+              {made.review ? ` · 장면 점수 ${made.review.avg}/5${made.review.swapped ? ` (낮은 장면 ${made.review.swapped}개 바꿈)` : ""}` : ""}
+            </p>
+          )}
           {error && <div className="notice notice-error" role="alert">{error}</div>}
 
           <section className="card vd-result">
@@ -1013,7 +1169,7 @@ export default function VideoApp() {
                   <button
                     className="btn btn-primary btn-block"
                     disabled={running}
-                    onClick={() => make(url, { src: made.src, plan: made.plan, boxes: made.boxes, duration: made.duration })}
+                    onClick={() => make(url, { src: made.src, plan: made.plan, boxes: made.boxes, duration: made.duration, frames: made.frames })}
                   >
                     고친 대로 다시 만들기
                   </button>
@@ -1123,4 +1279,36 @@ function loadImage(src: string): Promise<HTMLImageElement> {
     i.onerror = reject;
     i.src = src;
   });
+}
+
+/** 설정 — 각색하기에 쓸 대본 페르소나 고르기 (여러 개 고르면 동시에 쓰고 가장 잘 맞는 것을 고른다) */
+function PersonaPick() {
+  const [list, setList] = useState<Persona[]>([]);
+  const [pick, setPick] = useState<string[]>([]);
+  useEffect(() => {
+    setList(allPersonas());
+    setPick(loadPicked());
+  }, []);
+  const toggle = (id: string) => {
+    const next = pick.includes(id) ? pick.filter((x) => x !== id) : [...pick, id];
+    if (!next.length) return; // 하나는 남겨 둔다
+    setPick(next);
+    savePicked(next);
+  };
+  return (
+    <div className="vd-personas">
+      <span>
+        대본 페르소나 <Link href="/video/personas">페르소나 꾸미기 →</Link>
+      </span>
+      <div className="vt-tabs">
+        {list.map((p) => (
+          <button key={p.id} type="button" className={`btn btn-sm ${pick.includes(p.id) ? "btn-primary" : "btn-secondary"}`} aria-pressed={pick.includes(p.id)} onClick={() => toggle(p.id)} title={p.desc}>
+            {pick.includes(p.id) ? "✓ " : ""}
+            {p.name}
+          </button>
+        ))}
+      </div>
+      <p className="hint" style={{ margin: 0 }}>여러 개 고르면 페르소나마다 대본을 동시에 쓰고, 장면과 가장 잘 맞는 걸로 만들어요. 나머지는 완성 화면에서 바꿔 볼 수 있어요.</p>
+    </div>
+  );
 }
