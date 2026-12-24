@@ -56,11 +56,26 @@ const json = (s: string | undefined) => {
   }
 };
 
+/** 도우인 링크 → 공개 공유 페이지 주소 */
+async function douyinSharePage(raw: string): Promise<string> {
+  const idOf = (u: string) => u.match(/\/(?:video|note|share\/video)\/(\d{15,20})/)?.[1] || u.match(/[?&](?:modal_id|vid)=(\d{15,20})/)?.[1] || "";
+  let id = idOf(raw);
+  if (!id) {
+    // 짧은 링크는 따라가서 번호를 찾는다
+    const res = await fetch(raw, { headers: { "User-Agent": UA }, redirect: "follow", signal: AbortSignal.timeout(15_000), cache: "no-store" }).catch(() => null);
+    id = res ? idOf(res.url) : "";
+    void res?.body?.cancel();
+  }
+  if (!id) throw new UserFacingError("도우인 영상 링크에서 영상 번호를 찾지 못했어요. 영상 공유 → 링크 복사로 받은 주소를 넣어 주세요.");
+  return `https://www.iesdouyin.com/share/video/${id}/`;
+}
+
 /** 공개 링크 → 영상 파일 주소 + 글 (안 되면 SAVE_AND_UPLOAD) */
 export async function readSourceLink(raw: string): Promise<{ platform: SourcePlatform; videoUrl: string; caption: string }> {
   const platform = platformOf(raw);
   if (!platform) throw new UserFacingError("틱톡·샤오홍슈·도우인 영상 링크를 넣어 주세요.");
-  const { html } = await page(raw.trim());
+  // 도우인: 어떤 링크든(짧은 링크 v.douyin.com 포함) 영상 번호를 찾아 로그인 없이 열리는 공개 공유 페이지(iesdouyin)로 연다
+  const { html } = await page(platform === "douyin" ? await douyinSharePage(raw.trim()) : raw.trim());
   let videoUrl = "";
   let caption = "";
   if (platform === "tiktok") {
@@ -81,8 +96,8 @@ export async function readSourceLink(raw: string): Promise<{ platform: SourcePla
     const d = json(html.match(/window\._ROUTER_DATA\s*=\s*([\s\S]*?)<\/script>/)?.[1]);
     const loader = d?.loaderData ?? {};
     const item = (Object.values(loader).find((x) => (x as { videoInfoRes?: unknown })?.videoInfoRes) as { videoInfoRes?: { item_list?: { desc?: string; video?: { play_addr?: { url_list?: string[] } } }[] } })?.videoInfoRes?.item_list?.[0];
-    // 공개 공유 페이지가 주는 주소 그대로 (워터마크 표시 주소면 그대로 둔다 — 편집 단계에서 가린다)
-    videoUrl = item?.video?.play_addr?.url_list?.[0] || "";
+    // 공유 페이지 주소는 워터마크판(playwm) — 같은 영상의 원본판(play) 주소로 바꿔 받는다
+    videoUrl = (item?.video?.play_addr?.url_list?.[0] || "").replace("/playwm/", "/play/");
     caption = item?.desc || "";
   }
   if (!videoUrl || !mediaPlatform(videoUrl)) throw new UserFacingError(SAVE_AND_UPLOAD);
