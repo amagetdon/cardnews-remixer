@@ -72,7 +72,14 @@ export function useProgress<K extends string = StageKey>(config: ProgressConfig<
     });
   }, []);
 
-  const tick = useCallback((key: K, frac: number) => set(key, "run", frac), [set]);
+  // 진행률만 올린다 — 이미 끝난(또는 멈춘) 단계를 늦게 온 진행률이 다시 '진행 중'으로 되돌리지 않게
+  const tick = useCallback((key: K, frac: number) => {
+    setStages((prev) => {
+      const cur = prev[key];
+      if (cur.status === "done" || cur.status === "fail" || cur.status === "skip") return prev;
+      return { ...prev, [key]: { status: "run", startedAt: cur.status === "run" ? cur.startedAt : Date.now(), frac } };
+    });
+  }, []);
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 250);
