@@ -186,8 +186,8 @@ export default function Home() {
         <p style={{ margin: 0 }}><b>이용이 중지된 계정이에요.</b> 운영자에게 문의해 주세요.</p>
       ) : (
         <>
-          <p style={{ margin: "0 0 12px" }}><b>내 OpenAI API 키를 넣으면 바로 만들 수 있어요.</b> 마이페이지에서 한 번만 넣으면 돼요.</p>
-          <Link className="btn btn-primary" href="/mypage">마이페이지에서 키 넣기</Link>
+          <p style={{ margin: "0 0 12px" }}><b>내 OpenAI API 키를 넣으면 바로 만들 수 있어요.</b> API 연결에서 한 번만 넣으면 돼요.</p>
+          <Link className="btn btn-primary" href="/connect">API 연결에서 키 넣기</Link>
         </>
       )}
     </div>
@@ -201,7 +201,7 @@ export default function Home() {
           ? "먼저 마이페이지에서 시크릿 코드를 넣어 주세요."
           : gate === "blocked"
             ? "이용이 중지된 계정이에요."
-            : "먼저 마이페이지에서 OpenAI API 키를 넣어 주세요.",
+            : "먼저 API 연결에서 OpenAI API 키를 넣어 주세요.",
     );
     window.scrollTo(0, 0);
     return true;

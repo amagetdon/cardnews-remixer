@@ -169,7 +169,7 @@ export default function VideoApp() {
   };
 
   const canStart = !running && (!!file || !!url.trim());
-  const needKey = error && /마이페이지/.test(error);
+  const needKey = error && /API 연결|마이페이지/.test(error);
 
   return (
     <div className="vd">
@@ -240,7 +240,7 @@ export default function VideoApp() {
           </ol>
           {error && (
             <div className="sf-error">
-              {error} {needKey && <Link href="/mypage">마이페이지로 가기 →</Link>}
+              {error} {needKey && <Link href="/connect">API 연결로 가기 →</Link>}
             </div>
           )}
         </section>

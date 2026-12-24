@@ -28,12 +28,12 @@ export async function requestApiKey(opts: { operatorFallback?: boolean } = {}): 
     // 관리자는 따로 넣지 않아도 서버에 넣어 둔 운영자 키(OPENAI_API_KEY)를 쓴다
     // operatorFallback: 숏폼 테스터처럼 운영자가 허락한 경우도 마찬가지
     if ((isAdmin(user) || opts.operatorFallback) && hasApiKey()) return process.env.OPENAI_API_KEY!;
-    throw new NeedKeyError("마이페이지에서 내 OpenAI API 키를 먼저 넣어 주세요.");
+    throw new NeedKeyError("API 연결 화면(/connect)에서 내 OpenAI API 키를 먼저 넣어 주세요.");
   }
   try {
     return unseal(data.openai_key_enc);
   } catch {
-    throw new NeedKeyError("저장된 키를 읽지 못했어요. 마이페이지에서 OpenAI API 키를 다시 넣어 주세요.");
+    throw new NeedKeyError("저장된 키를 읽지 못했어요. API 연결 화면(/connect)에서 OpenAI API 키를 다시 넣어 주세요.");
   }
 }
 
