@@ -26,14 +26,15 @@ export async function sourceThumb(src: string): Promise<{ thumb: string; duratio
  * 고른 소스 여러 개를 순서대로 이어 붙여 세로 영상(1080×1920) 하나로 만든다 — 각 영상은 화면을 꽉 채워 자르고, 원본 소리도 이어 붙인다.
  * 이어 붙인 길이만큼 걸린다(실시간). onProgress 는 0~1.
  */
-export async function concatVideos(srcs: string[], maxSec: number, onProgress: (f: number) => void): Promise<string> {
+/** perSec: 한 소스에서 쓰는 최대 초 (자동 고르기 때 여러 소스를 고르게 섞는다) */
+export async function concatVideos(srcs: string[], maxSec: number, onProgress: (f: number) => void, perSec = Infinity): Promise<string> {
   if (srcs.length === 1) {
     onProgress(1);
     return srcs[0];
   }
   const { mime } = pickMime();
   const vids = await Promise.all(srcs.map((s) => loadVideo(s)));
-  const total = Math.min(maxSec, vids.reduce((a, v) => a + (v.duration || 0), 0)) || 1;
+  const total = Math.min(maxSec, vids.reduce((a, v) => a + Math.min(perSec, v.duration || 0), 0)) || 1;
   const canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;
@@ -63,7 +64,7 @@ export async function concatVideos(srcs: string[], maxSec: number, onProgress: (
   rec.start(500);
   for (const v of vids) {
     if (done >= total) break;
-    const left = total - done;
+    const left = Math.min(total - done, perSec);
     v.currentTime = 0;
     await v.play();
     await new Promise<void>((resolve) => {

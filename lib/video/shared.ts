@@ -27,4 +27,33 @@ export const VOICES = [
 export type VoiceId = (typeof VOICES)[number]["id"];
 
 /** 소스 찾기 검색어 (한국어·중국어·영어) */
-export type SearchTerms = { product: string; ko: string[]; zh: string[]; en: string[] };
+export type SearchTerms = { product: string; ko: string[]; zh: string[]; en: string[]; tags?: string[] };
+
+/** 자동 소스 찾기에서 찾은 영상 하나 (틱톡 공개 영상, tikwm 무료 API) */
+export type FoundVideo = {
+  id: string;
+  title: string;
+  cover: string;
+  duration: number;
+  plays: number;
+  likes: number;
+  author: string;
+  url: string;
+  play: string;
+  score: number;
+};
+
+/** 찾은 영상 합치기: 같은 영상은 하나로, 점수 순, 한 계정이 다 차지하지 않게 계정마다 2개까지 */
+export function rankFound(list: FoundVideo[]): FoundVideo[] {
+  const byId = new Map<string, FoundVideo>();
+  for (const f of list) if (!byId.has(f.id) || byId.get(f.id)!.score < f.score) byId.set(f.id, f);
+  const per = new Map<string, number>();
+  return [...byId.values()]
+    .sort((a, b) => b.score - a.score)
+    .filter((f) => {
+      const k = f.author || f.id;
+      const c = per.get(k) ?? 0;
+      per.set(k, c + 1);
+      return c < 2;
+    });
+}
