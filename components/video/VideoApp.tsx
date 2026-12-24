@@ -15,7 +15,8 @@ import { DEFAULT_SPEED, forSpeech, layout, polish } from "@/lib/video/voice";
 import { editStyle, loadRefRhythm, rhythmMaxChars, rhythmPrompt, type EditStyleId } from "@/lib/video/prefs";
 import { CoverMaker, RefPick, StylePick, VoicePick } from "@/components/video/VideoExtras";
 import { allPersonas, lengthRange, loadPicked, savePicked, type Persona } from "@/lib/video/persona";
-import { CTA_SECONDS, rankFound, readableLines, type FoundVideo, type Line, type SearchTerms, type VideoPlan } from "@/lib/video/shared";
+import { HELPER_NAME, helperFetch, helperScore, helperSearch, helperShow, helperStatus } from "@/lib/video/helper";
+import { CTA_SECONDS, mixFound, rankFound, readableLines, type FoundVideo, type Line, type SearchTerms, type VideoPlan } from "@/lib/video/shared";
 import {
   AD_OFF_NOTICE,
   AD_TEXTS,
@@ -45,7 +46,7 @@ const VIDEO_PROGRESS: ProgressConfig<StepKey> = {
     fetch: { label: "영상 가져오기", doing: "인스타그램에서 원본 영상을 내려받는 중", title: "영상을 가져오고 있어요", weight: 12, expect: 0 },
     look: { label: "원본 살펴보기", doing: "원본 장면을 보고 어떤 제품인지 살피는 중", title: "원본을 살펴보고 있어요", weight: 6, expect: 0 },
     terms: { label: "검색어 만들기", doing: "제품을 알아보고 한국어·중국어·영어 검색어를 만드는 중", title: "검색어를 만들고 있어요", weight: 6, expect: 10 },
-    search: { label: "틱톡에서 소스 찾기", doing: "같은 제품을 찍은 틱톡 영상을 찾는 중", title: "같은 제품 영상을 찾고 있어요", weight: 10, expect: 4 },
+    search: { label: "소스 찾기", doing: "같은 제품을 찍은 영상을 틱톡에서 찾는 중 (도우미가 켜져 있으면 샤오홍슈·도우인까지)", title: "같은 제품 영상을 찾고 있어요", weight: 10, expect: 4 },
     download: { label: "소스 받기", doing: "잘 나온 영상을 골라 내려받는 중", title: "소스 영상을 받고 있어요", weight: 12, expect: 0 },
     clean: { label: "원본 글자 지우기", doing: "소스 영상에 박힌 글자·자막·워터마크를 AI 로 지우는 중", title: "원본 글자·워터마크를 지우고 있어요", weight: 40, expect: 0 },
     join: { label: "소스 이어 붙이기", doing: "고른 소스 영상을 순서대로 이어 붙이는 중 (영상 길이만큼 걸려요)", title: "소스를 이어 붙이고 있어요", weight: 20, expect: 0 },
@@ -149,6 +150,8 @@ export default function VideoApp() {
   const [showProg, setShowProg] = useState(false);
   const [failAt, setFailAt] = useState<StepKey | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** 도우미 창에서 사람이 확인·로그인해야 할 때 안내 */
+  const [helperNote, setHelperNote] = useState<string | null>(null);
   const [made, setMade] = useState<Made | null>(null);
   /** 페르소나별 대본 (장면과 잘 맞는 순) — 결과 화면 '다른 페르소나로 보기' */
   const [alts, setAlts] = useState<VideoPlan[]>([]);
@@ -499,13 +502,22 @@ export default function VideoApp() {
   /** 찾은 틱톡 영상 하나 받기 → 소스. 고화질판(있고 재생되면) 먼저, 세로 영상만, 박힌 글자 양도 잰다 */
   const fetchFound = async (f: FoundVideo, onFrac: (x: number) => void): Promise<Src | null> => {
     const urls: string[] = [];
-    if (canHevc()) {
+    const viaHelper = f.platform === "xhs" || f.platform === "douyin";
+    if (viaHelper) {
+      // 샤오홍슈·도우인 — 도우미가 내 컴퓨터에서 받아 넘겨 준다 (도우인은 안 되면 공개 공유 페이지로 한 번 더)
+      const b = await helperFetch({ platform: f.platform as "xhs" | "douyin", url: f.url, play: f.play }, onFrac);
+      if (b) urls.push(b);
+      else if (f.platform === "douyin") {
+        const d = await download(f.url, onFrac).catch(() => null);
+        if (d) urls.push(d.src);
+      }
+    } else if (canHevc()) {
       const hd = await postJson<{ hdplay: string | null }>("/api/video/hd", { url: f.url }).catch(() => null);
       if (hd?.hdplay) urls.push(hd.hdplay);
     }
-    urls.push(f.play);
+    if (!viaHelper) urls.push(f.play);
     for (const u of urls) {
-      const src = await pull(u, onFrac).catch(() => null);
+      const src = u.startsWith("blob:") ? u : await pull(u, onFrac).catch(() => null);
       if (!src) continue;
       try {
         const v = await loadVideo(src);
@@ -517,7 +529,8 @@ export default function VideoApp() {
         v.removeAttribute("src");
         v.load();
         const { thumb, duration } = await sourceThumb(src);
-        return { id: `tt-${f.id}`, src, name: f.title || `틱톡 @${f.author}`, thumb, duration, text, size };
+        const where = f.platform && f.platform !== "tiktok" ? HELPER_NAME[f.platform] : "틱톡";
+        return { id: viaHelper ? f.id : `tt-${f.id}`, src, name: f.title ? `${viaHelper ? `${where} · ` : ""}${f.title}` : `${where} @${f.author}`, thumb, duration, text, size };
       } catch {
         URL.revokeObjectURL(src);
       }
@@ -567,17 +580,43 @@ export default function VideoApp() {
 
       // 틱톡 검색 — 검색 하나씩 불러서 실제로 몇 번째인지 보여 준다
       go("search");
+      setHelperNote(null);
       const n = Math.min(2, t.en.length) + Math.min(3, (t.tags ?? []).length);
-      if (!n) throw new Error("검색어를 만들지 못했어요.");
+      // 돈작가 도우미가 켜져 있으면 샤오홍슈·도우인도 (중국어 검색어로). 샤오홍슈는 로그인해 둔 경우만
+      const hs = await helperStatus();
+      const zh = (t.zh ?? []).filter(Boolean).slice(0, 2);
+      const more = hs && zh.length ? (["xhs", "douyin"] as const).filter((p) => p === "douyin" || hs.logins[p]) : [];
+      const total = n + more.length * zh.length;
+      if (!total) throw new Error("검색어를 만들지 못했어요.");
       let all: FoundVideo[] = [];
-      for (let i = 0; i < n; i++) {
-        prog.tick("search", i / n, `틱톡 검색 중 ${i + 1}/${n}`);
+      let k = 0;
+      for (let i = 0; i < n; i++, k++) {
+        prog.tick("search", k / total, `틱톡 검색 중 ${k + 1}/${total}`);
         const r = await postJson<{ videos: FoundVideo[] }>("/api/video/find", { en: t.en, tags: t.tags ?? [], product: t.product, duration: refDur, only: i }).catch(() => ({ videos: [] as FoundVideo[] }));
         all = all.concat(r.videos);
       }
-      const ranked = rankFound(all);
+      const words = [t.product, ...zh];
+      for (const p of more) {
+        for (let j = 0; j < zh.length; j++, k++) {
+          prog.tick("search", k / total, `${HELPER_NAME[p]} 검색 중 ${k + 1}/${total}`);
+          const r = await helperSearch(p, zh[j]);
+          if (r.need === "verify" || r.need === "login") {
+            // 확인·로그인은 사람이 도우미 창에서 — 대신 풀지 않는다. 이번에는 이 곳을 건너뛰고 나머지로 계속
+            setHelperNote(r.message ?? `${HELPER_NAME[p]} 확인이 필요해요. 도우미 창에서 확인해 주세요`);
+            prog.tick("search", k / total, r.message ?? `${HELPER_NAME[p]} 확인이 필요해요. 도우미 창에서 확인해 주세요`);
+            k += zh.length - j - 1;
+            break;
+          }
+          all = all.concat(
+            r.videos
+              .filter((v) => !/[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]/.test(v.title) && (!v.duration || (v.duration >= 5 && v.duration <= 90)))
+              .map((v) => ({ id: `${p}-${v.id}`, title: v.title, cover: v.cover, duration: v.duration, plays: v.plays || 0, likes: v.likes, author: v.author, url: v.url, play: v.play, score: helperScore(v, words, refDur), platform: p })),
+          );
+        }
+      }
+      const ranked = more.length ? mixFound(all) : rankFound(all);
       setFound(ranked);
-      if (!ranked.length) throw new Error("틱톡에서 같은 제품 영상을 찾지 못했어요.");
+      if (!ranked.length) throw new Error(more.length ? "틱톡·샤오홍슈·도우인에서 같은 제품 영상을 찾지 못했어요." : "틱톡에서 같은 제품 영상을 찾지 못했어요.");
       prog.set("search", "done");
 
       // 위에서부터 세로 영상 AUTO_PICK 개 받기 (안 되는 건 건너뛰고 다음 것)
@@ -858,6 +897,15 @@ export default function VideoApp() {
   return (
     <>
       {/* 만드는 중 — 사진 만들기와 같은 화면 (단계·실제 %·지금 하는 일) */}
+      {loading && helperNote && (
+        <div className="notice notice-info" role="status" style={{ maxWidth: 720, margin: "0 auto 12px" }}>
+          <b>{helperNote}</b>
+          <div className="row" style={{ marginTop: 8 }}>
+            <button className="btn btn-secondary btn-sm" onClick={() => void helperShow().catch(() => {})}>도우미 창 보기</button>
+            <span className="muted small">이번에는 다른 곳에서 찾은 영상으로 계속 만들어요. 확인을 마치면 다음부터 함께 찾아요.</span>
+          </div>
+        </div>
+      )}
       {loading && (
         <ProgressPanel
           {...prog}

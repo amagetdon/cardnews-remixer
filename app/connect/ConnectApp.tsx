@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import KeyGuide from "../mypage/KeyGuide";
+import HelperCard from "./HelperCard";
 import { supabaseBrowser } from "@/lib/supabase/client";
 
 type KeyState = {
@@ -248,6 +249,8 @@ export default function ConnectApp() {
           <Link className="link-btn" style={{ alignSelf: "flex-start" }} href="/autodm">자동 DM 화면으로 →</Link>
         </section>
       )}
+
+      {st.member === "active" && <HelperCard />}
 
       <div style={{ textAlign: "center" }}>
         <Link className="link-btn" href="/mypage">← 마이페이지로</Link>

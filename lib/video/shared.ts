@@ -58,7 +58,22 @@ export type FoundVideo = {
   url: string;
   play: string;
   score: number;
+  /** 어디서 찾았나 — 없으면 틱톡(tikwm). 샤오홍슈·도우인은 돈작가 도우미가 찾고 받는다 */
+  platform?: "tiktok" | "xhs" | "douyin";
 };
+
+/** 여러 곳에서 찾은 영상을 곳마다 번갈아 — 한 곳이 위를 다 차지하지 않게 (곳 안에서는 점수 순) */
+export function mixFound(list: FoundVideo[]): FoundVideo[] {
+  const by = new Map<string, FoundVideo[]>();
+  for (const f of rankFound(list)) {
+    const k = f.platform ?? "tiktok";
+    by.set(k, [...(by.get(k) ?? []), f]);
+  }
+  const lanes = [...by.values()].sort((a, b) => b[0].score - a[0].score);
+  const out: FoundVideo[] = [];
+  for (let i = 0; lanes.some((l) => l[i]); i++) for (const l of lanes) if (l[i]) out.push(l[i]);
+  return out;
+}
 
 /** 찾은 영상 합치기: 같은 영상은 하나로, 점수 순, 한 계정이 다 차지하지 않게 계정마다 2개까지 */
 export function rankFound(list: FoundVideo[]): FoundVideo[] {
