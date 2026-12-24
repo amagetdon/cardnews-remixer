@@ -4,7 +4,6 @@ import { seal } from "@/lib/secret-box";
 import { AUTH_ENABLED } from "@/lib/supabase/env";
 import { currentUser, supabaseAdmin } from "@/lib/supabase/server";
 import { isAdmin, memberInfo, memberStatus } from "@/lib/members";
-import { hasApiKey } from "@/lib/openai";
 
 export const runtime = "nodejs";
 
@@ -19,8 +18,6 @@ export async function GET() {
   ]);
   const member = info.status;
   const admin = isAdmin(user);
-  // 관리자는 키를 안 넣어도 서버의 운영자 키로 쓸 수 있다
-  const serverKey = admin && !data && hasApiKey();
   return NextResponse.json({
     auth: true,
     loggedIn: true,
@@ -32,8 +29,7 @@ export async function GET() {
     isAdmin: admin,
     // 이메일로 가입한 계정만 비밀번호가 있다 (구글·카카오는 없음)
     hasPassword: ((user.app_metadata?.providers as string[] | undefined) ?? [user.app_metadata?.provider as string]).includes("email"),
-    serverKey,
-    hasKey: !!data || serverKey,
+    hasKey: !!data,
     last4: data?.key_last4 ?? null,
     updatedAt: data?.updated_at ?? null,
   });
