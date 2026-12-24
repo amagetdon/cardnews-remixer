@@ -79,10 +79,12 @@ export default function HotReels() {
       .catch((e) => setError((e as Error).message || "인기 게시물을 불러오지 못했어요."));
   }, []);
 
-  // 영상마다 카테고리 (수집처가 붙인 분류 + 캡션 글자로 판단 — 사진 쪽과 같은 규칙)
+  // 영상마다 카테고리 (사진 쪽과 같은 카테고리·규칙)
   const catOf = useMemo(() => {
     const m = new Map<string, HotCategory>();
-    if (data) for (const r of Object.values(data.reels)) m.set(r.code, categorize(`${r.category ?? ""} ${r.caption ?? ""}`));
+    const keys = new Set(CATEGORIES.map((c) => c.key));
+    // 수집할 때 영상(썸네일 글자·장면)까지 보고 정한 카테고리가 있으면 그걸, 없으면 캡션으로
+    if (data) for (const r of Object.values(data.reels)) m.set(r.code, r.cat && keys.has(r.cat as HotCategory) ? (r.cat as HotCategory) : categorize(`${r.caption ?? ""} ${r.ocr ?? ""}`));
     return m;
   }, [data]);
 
