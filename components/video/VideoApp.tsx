@@ -424,6 +424,9 @@ export default function VideoApp() {
       setPicked(got.map((x) => x.id));
 
       if (!opt.autoPick) {
+        // 직접 고르기 — 소스 화면에서 각색하기를 누를 수 있게 '만드는 중' 상태를 풀어 준다
+        lastRun.current = "sources";
+        setRunning(false);
         setMode("sources");
         setShowProg(false);
         return;
@@ -469,10 +472,11 @@ export default function VideoApp() {
     setError(null);
     setAdding("링크");
     try {
-      const { src } = await download(u, () => {});
+      const { src, caption } = await download(u, () => {});
       const { thumb, duration } = await sourceThumb(src);
-      const id = `${Date.now()}`;
-      setSources((s) => [...s, { id, src, name: u.replace(/^https?:\/\/(www\.)?/, "").slice(0, 40), thumb, duration }]);
+      const id = `ln-${Date.now()}`;
+      const where = /douyin/.test(u) ? "도우인" : /xiaohongshu|xhslink|rednote/.test(u) ? "샤오홍슈" : /tiktok/.test(u) ? "틱톡" : "링크";
+      setSources((s) => [...s, { id, src, name: `${where} · ${caption || u.replace(/^https?:\/\/(www\.)?/, "")}`.slice(0, 60), thumb, duration }]);
       setPicked((p) => [...p, id]);
       setLink("");
     } catch (e) {
@@ -544,8 +548,8 @@ export default function VideoApp() {
     const list = picked.map((id) => sources.find((x) => x.id === id)).filter((x): x is Src => !!x);
     if (!list.length) return setError("각색할 소스를 하나 이상 골라 주세요.");
     lastRun.current = "sources";
-    // 틱톡에서 찾은 소스가 섞여 있으면 소스마다 고르게 잘라 40초 안으로, 직접 올린 것만이면 통째로(최대 90초)
-    const auto = list.some((x) => x.id.startsWith("tt-"));
+    // 틱톡에서 찾은 소스·링크로 넣은 소스가 섞여 있으면 소스마다 고르게 잘라 40초 안으로, 직접 올린 파일만이면 통째로(최대 90초)
+    const auto = list.some((x) => x.id.startsWith("tt-") || x.id.startsWith("ln-"));
     void make(url, undefined, list, auto ? { perSec: 40 / list.length, maxSec: 40, caption: ref?.caption ?? "" } : undefined);
   };
   // 소스까지 받은 뒤(이어 붙이기~)에 멈췄으면 받은 소스로 다시, 그 전이면 처음부터
@@ -749,7 +753,7 @@ export default function VideoApp() {
             </label>
             <p className="muted small" style={{ margin: 0 }}>PC는 영상 파일을 이 칸에 끌어다 놓아도 돼요. 휴대폰은 갤러리에서 고르면 돼요.</p>
             <div className="vs-link">
-              <input type="url" value={link} onChange={(e) => setLink(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addLink()} placeholder="또는 틱톡·샤오홍슈·도우인 영상 링크 붙여 넣기" inputMode="url" />
+              <input type="url" value={link} onChange={(e) => setLink(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addLink()} placeholder="또는 도우인·틱톡 영상 링크 붙여 넣기 (샤오홍슈는 대부분 막혀요)" inputMode="url" />
               <button className="btn btn-secondary" onClick={addLink} disabled={!!adding || !link.trim()}>링크로 넣기</button>
             </div>
             {adding && <p className="muted small" style={{ margin: 0 }}>넣는 중… {adding}</p>}
@@ -811,7 +815,7 @@ export default function VideoApp() {
                 })}
               </div>
             )}
-            {sources.length > 0 && <p className="muted small" style={{ margin: 0 }}>누르면 고르기/빼기. 숫자 순서대로 이어 붙여요. 틱톡에서 찾은 소스가 있으면 40초 안으로 고르게 잘라 써요.</p>}
+            {sources.length > 0 && <p className="muted small" style={{ margin: 0 }}>누르면 고르기/빼기. 숫자 순서대로 이어 붙여요. 틱톡에서 찾은 소스나 링크로 넣은 소스가 있으면 40초 안으로 고르게 잘라 써요.</p>}
           </section>
 
           <details className="card stack vs-search" open={!sources.length}>
