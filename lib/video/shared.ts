@@ -25,3 +25,6 @@ export const VOICES = [
   { id: "ash", label: "남자 목소리" },
 ] as const;
 export type VoiceId = (typeof VOICES)[number]["id"];
+
+/** 소스 찾기 검색어 (한국어·중국어·영어) */
+export type SearchTerms = { product: string; ko: string[]; zh: string[]; en: string[] };
