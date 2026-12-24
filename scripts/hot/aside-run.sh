@@ -23,6 +23,10 @@ LOG="$BASE/logs/$(date +%Y-%m-%d).log"
     echo "다시 시도 ($i/5) — 15분 뒤"; sleep 900
   done
   [ $ok = 1 ] || echo "❌ 오늘 수집 실패 — 사이트에는 어제 데이터가 그대로 보여요"
+  # 영상 만들기 > 인기 영상 (쇼핑 릴스) — 실패해도 카드뉴스 수집에는 영향 없음
+  if [ -f "$BASE/repo/scripts/reels/aside-collect-reels.mjs" ]; then
+    caffeinate -i node "$BASE/repo/scripts/reels/aside-collect-reels.mjs" || echo "❌ 인기 영상 수집 실패 — 어제 데이터 그대로"
+  fi
 } >> "$LOG" 2>&1
 # 30일 지난 로그 정리
 find "$BASE/logs" -name '*.log' -mtime +30 -delete

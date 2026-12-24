@@ -1,4 +1,4 @@
-export const metadata = { title: "개인정보처리방침 · 돈작가 사진 생성기" };
+export const metadata = { title: "개인정보처리방침 · 돈작가 스튜디오" };
 
 export default function Privacy() {
   return (

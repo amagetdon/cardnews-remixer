@@ -166,7 +166,7 @@ export default function MyPage() {
           <p className="muted small" style={{ margin: 0 }}>
             {st.expired
               ? `이용 기간이 ${st.expiresAt ? `${dotDate(st.expiresAt)}에 ` : ""}끝났어요. 새로 받은 코드(수강생 코드)를 넣으면 다시 쓸 수 있어요.`
-              : "돈작가 사진 생성기는 초대받은 분만 무료로 쓸 수 있어요. 받은 시크릿 코드를 한 번만 넣어 주세요."}
+              : "돈작가 스튜디오는 초대받은 분만 무료로 쓸 수 있어요. 받은 시크릿 코드를 한 번만 넣어 주세요."}
           </p>
           <input
             type="text"

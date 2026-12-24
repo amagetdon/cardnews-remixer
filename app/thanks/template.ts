@@ -52,7 +52,7 @@ output:empty{display:none}
 <text x="50" y="129" font-size="10.8" text-anchor="middle" font-weight="700" fill="#bfd9ff" letter-spacing="1.5" >GIFT 01</text>
 <path d="M100 9V146" stroke="#b0c5ed" stroke-width="1.5" stroke-dasharray="3 4"/>
 </g>
-<text x="118" y="30" font-size="13" text-anchor="start" font-weight="700" fill="#2359d7" letter-spacing="-0.6" >돈작가 사진 생성기</text>
+<text x="118" y="30" font-size="13" text-anchor="start" font-weight="700" fill="#2359d7" letter-spacing="-0.6" >돈작가 스튜디오</text>
 <text x="118" y="57" font-size="20.5" text-anchor="start" font-weight="800" fill="#0a1732" letter-spacing="-1" >1년 이용권</text>
 <path d="M118 74H336" stroke="#d4deee"/>
 <text x="118" y="100" font-size="12" text-anchor="start" font-weight="500" fill="#556483" letter-spacing="-0.6" >사용 코드</text>
@@ -81,9 +81,9 @@ output:empty{display:none}
 <g stroke="#174eda" stroke-width="1.65" fill="none" transform="translate(14 16)"><rect x="4" y="4" width="10" height="12" rx="2"/><path d="M10 2Q10 0 8 0H2Q0 0 0 2V10Q0 12 2 12"/></g>
 <text x="48" y="29" font-size="14" text-anchor="middle" font-weight="700" fill="#174eda" letter-spacing="-0.6" >복사</text>
 </g></g>
-<g class="tap" id="openapp" role="link" tabindex="0" aria-label="돈작가 사진 생성기 바로가기" transform="translate(18 622)">
+<g class="tap" id="openapp" role="link" tabindex="0" aria-label="돈작가 스튜디오 바로가기" transform="translate(18 622)">
 <rect class="surface" width="354" height="58" rx="17" fill="#2a62f0"/>
-<text x="164" y="36" font-size="17" text-anchor="middle" font-weight="800" fill="#fff" letter-spacing="-0.8" >돈작가 사진 생성기 바로가기</text>
+<text x="164" y="36" font-size="17" text-anchor="middle" font-weight="800" fill="#fff" letter-spacing="-0.8" >돈작가 스튜디오 바로가기</text>
 <path d="M277 29h16m-7-7 7 7-7 7" stroke="#fff" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 </g>
 <g class="tap" id="redeem" role="link" tabindex="0" aria-label="전자책 쿠폰 입력하러 가기" transform="translate(18 694)">

@@ -1,3 +1,31 @@
+# 돈작가 스튜디오 (사진 만들기 · 영상 만들기)
+
+맨 위 큰 버튼 두 개로 나뉩니다.
+
+- **사진 만들기** (`/`, `/hot`, `/templates`, `/autodm`): 아래 설명하는 카드뉴스 각색기(예전 '돈작가 사진 생성기') 그대로
+- **영상 만들기** (`/video`, `/video/hot`): 쇼핑 릴스 링크 하나 → 버튼 한 번 → 새 대본·자막·AI 목소리 입힌 완성 영상
+
+## 영상 만들기
+
+타임투쇼핑 STUDIO(대본 → TTS → 영상 소스 → 편집 계획 → 굽기)의 흐름을 **웹 하나에서 버튼 한 번**으로 줄였습니다.
+설치할 도우미·크롬 확장·codex 로그인이 없습니다.
+
+1. 영상 가져오기 — 릴스 링크(임베드 → GraphQL → r.jina.ai 순) 또는 파일 올리기, `/api/video/source` · `/api/video/file`
+2. 원본 글자 자리 찾기 — 브라우저 픽셀 분석 (`lib/shortform/detect.ts`, AI 안 씀)
+3. 대본·자막 — 장면 캡처 + 캡션 → 상단 제목·내레이션 줄·캡션 (`/api/video/plan`, `lib/video/script.ts`)
+4. AI 목소리 — OpenAI `gpt-4o-mini-tts`, 줄마다 (`/api/video/tts`)
+5. 굽기 — 브라우저 캔버스 + MediaRecorder (원본 글자 가리기 + 새 자막 + 원본 소리 작게 + AI 목소리), 영상 길이만큼 걸림 (`lib/video/render.ts`)
+
+AI(대본·목소리)는 **각 이용자가 마이페이지에 넣은 OpenAI 키로만** 돕니다 (운영자 키 대납 없음). 사진 만들기와 같은 로그인·이용 코드가 필요합니다.
+댓글 키워드·목소리·[광고] 표시·AI 목소리 끄기는 '설정'에 한 번 넣으면 이 브라우저에 기억됩니다.
+
+### 인기 영상 (자동 수집)
+
+`scripts/reels/accounts.json` 의 쇼핑 릴스 계정들을 이 맥의 Aside 루틴이 매일 아침(인기 카드뉴스 수집 직후, `scripts/hot/aside-run.sh`) 돌며
+각 계정 릴스 탭의 조회수·댓글 수를 모아 `reels-data` 브랜치(`reels.json` + `thumbs/*.webp`)에 올립니다 (`scripts/reels/aside-collect-reels.mjs`).
+화면은 `/api/video/hot` 으로 읽고, 카드의 **이 영상으로 만들기** 한 번이면 바로 영상 만들기가 시작됩니다.
+계정 추가·삭제는 `accounts.json` 만 고치면 다음 수집부터 반영됩니다.
+
 # 카드뉴스 각색기 (쿠팡파트너스용)
 
 인스타그램 카드뉴스(캐러셀) 게시물 주소를 넣고 버튼 하나를 누르면,

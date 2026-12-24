@@ -9,6 +9,16 @@ const TABS = [
   { href: "/hot", label: "인기 게시물" },
   { href: "/templates", label: "디자인 템플릿" },
 ];
+// 영상 만들기 쪽 탭
+const VIDEO_TABS = [
+  { href: "/video", label: "영상 만들기" },
+  { href: "/video/hot", label: "인기 영상" },
+];
+/** 돈작가 스튜디오 — 맨 위 큰 갈래 두 개 */
+const MODES = [
+  { key: "photo", href: "/", label: "사진 만들기" },
+  { key: "video", href: "/video", label: "영상 만들기" },
+] as const;
 // 자동 DM 탭 — 관리자 화면에서 켠 경우에만 보인다 (/api/autodm/visible)
 const AUTODM_TAB = { href: "/autodm", label: "자동 DM" };
 // 숏폼 영상 탭은 메뉴에서 숨김 (관리자 포함 누구에게도 안 보임) — /shortform 주소는 그대로 남아 있음
@@ -58,13 +68,30 @@ export default function SiteNav() {
     }
   };
 
+  const mode = path.startsWith("/video") ? "video" : "photo";
+  const tabs =
+    mode === "video"
+      ? VIDEO_TABS
+      : [...TABS, ...(showAutodm || path.startsWith("/autodm") ? [AUTODM_TAB] : [])];
+
   return (
+    <div className="site-nav">
+    <nav className="mode-switch" aria-label="만들 것 고르기">
+      {MODES.map((m) => (
+        <Link
+          key={m.key}
+          href={m.href}
+          className={`mode-btn${mode === m.key ? " on" : ""}`}
+          aria-current={mode === m.key ? "page" : undefined}
+          onClick={(e) => guard(e, m.href)}
+        >
+          {m.label}
+        </Link>
+      ))}
+    </nav>
     <nav className="tabs site-tabs" aria-label="메뉴">
-      {[
-        ...TABS,
-        ...(showAutodm || path.startsWith("/autodm") ? [AUTODM_TAB] : []),
-      ].map((t) => {
-        const on = t.href === "/" ? path === "/" : path.startsWith(t.href);
+      {tabs.map((t) => {
+        const on = t.href === "/" || t.href === "/video" ? path === t.href : path.startsWith(t.href);
         return (
           <Link
             key={t.href}
@@ -78,5 +105,6 @@ export default function SiteNav() {
         );
       })}
     </nav>
+    </div>
   );
 }

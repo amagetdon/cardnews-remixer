@@ -1,6 +1,6 @@
 import MyPage from "./MyPage";
 
-export const metadata = { title: "마이페이지 · 돈작가 사진 생성기" };
+export const metadata = { title: "마이페이지 · 돈작가 스튜디오" };
 
 export default function Page() {
   return (

@@ -90,7 +90,7 @@ export default function LoginForm() {
   return (
     <div>
       <h1>{mode === "login" ? "로그인" : "회원가입"}</h1>
-      <p className="lead">돈작가 사진 생성기를 쓰려면 {mode === "login" ? "로그인" : "가입"}해 주세요.</p>
+      <p className="lead">돈작가 스튜디오를 쓰려면 {mode === "login" ? "로그인" : "가입"}해 주세요.</p>
 
       {error && <div className="notice notice-error" role="alert">{error}</div>}
       {info && <div className="notice notice-info" role="status">{info}</div>}

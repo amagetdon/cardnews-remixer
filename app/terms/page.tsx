@@ -1,4 +1,4 @@
-export const metadata = { title: "이용약관 · 돈작가 사진 생성기" };
+export const metadata = { title: "이용약관 · 돈작가 스튜디오" };
 
 export default function Terms() {
   return (
@@ -7,7 +7,7 @@ export default function Terms() {
       <p className="muted small">시행일: 2026년 11월 6일 · 운영: 민컴퍼니</p>
 
       <h2>1. 서비스</h2>
-      <p>돈작가 사진 생성기는 인스타그램 사진 게시물을 참고해 새 글·새 사진으로 콘텐츠를 만들도록 돕는 도구입니다. 운영자가 준 시크릿 코드를 가진 회원만 무료로 이용할 수 있습니다.</p>
+      <p>돈작가 스튜디오는 인스타그램 사진 게시물을 참고해 새 글·새 사진으로 콘텐츠를 만들도록 돕는 도구입니다. 운영자가 준 시크릿 코드를 가진 회원만 무료로 이용할 수 있습니다.</p>
 
       <h2>2. AI 이용 요금</h2>
       <p>AI 기능은 회원 본인의 OpenAI API 키로 동작하며, 그 요금은 회원의 OpenAI 계정에 청구됩니다. 운영자는 회원의 OpenAI 요금을 부담하지 않습니다.</p>
