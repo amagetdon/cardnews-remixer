@@ -9,18 +9,29 @@ const TABS = [
   { href: "/hot", label: "인기 게시물" },
   { href: "/templates", label: "디자인 템플릿" },
 ];
-// 영상 만들기 쪽 탭
+// 영상 만들기 쪽 탭 (사진 만들기와 같은 짜임)
 const VIDEO_TABS = [
-  { href: "/video", label: "영상 만들기" },
-  { href: "/video/hot", label: "인기 영상" },
+  { href: "/video", label: "영상 콘텐츠 만들기" },
+  { href: "/video/hot", label: "인기 게시물" },
 ];
-/** 돈작가 스튜디오 — 맨 위 큰 갈래 두 개 */
+// 자동 DM 쪽 탭
+const AUTODM_TABS = [{ href: "/autodm", label: "자동 DM" }];
+/** 돈작가 스튜디오 — 맨 위 큰 갈래: 사진 만들기 / 영상 만들기 / 자동 DM
+ *  자동 DM 은 관리자 화면에서 켠 경우에만 보인다 (/api/autodm/visible) */
 const MODES = [
   { key: "photo", href: "/", label: "사진 만들기" },
   { key: "video", href: "/video", label: "영상 만들기" },
+  { key: "autodm", href: "/autodm", label: "자동 DM" },
 ] as const;
-// 자동 DM 탭 — 관리자 화면에서 켠 경우에만 보인다 (/api/autodm/visible)
-const AUTODM_TAB = { href: "/autodm", label: "자동 DM" };
+type Mode = (typeof MODES)[number]["key"];
+
+/** 주소 → 갈래. 마이페이지·로그인 같은 공통 화면은 어느 갈래도 아님 */
+function modeOf(path: string): Mode | null {
+  if (path.startsWith("/video")) return "video";
+  if (path.startsWith("/autodm")) return "autodm";
+  if (path === "/" || path.startsWith("/hot") || path.startsWith("/templates")) return "photo";
+  return null;
+}
 // 숏폼 영상 탭은 메뉴에서 숨김 (관리자 포함 누구에게도 안 보임) — /shortform 주소는 그대로 남아 있음
 
 /** 화면이 이 값을 켜 두면(만들던 콘텐츠가 있을 때) 다른 탭으로 갈 때 한 번 묻는다 */
@@ -68,16 +79,14 @@ export default function SiteNav() {
     }
   };
 
-  const mode = path.startsWith("/video") ? "video" : "photo";
-  const tabs =
-    mode === "video"
-      ? VIDEO_TABS
-      : [...TABS, ...(showAutodm || path.startsWith("/autodm") ? [AUTODM_TAB] : [])];
+  const mode = modeOf(path);
+  const tabs = mode === "video" ? VIDEO_TABS : mode === "autodm" ? AUTODM_TABS : mode === "photo" ? TABS : [];
+  const modes = MODES.filter((m) => m.key !== "autodm" || showAutodm || mode === "autodm");
 
   return (
     <div className="site-nav">
     <nav className="mode-switch" aria-label="만들 것 고르기">
-      {MODES.map((m) => (
+      {modes.map((m) => (
         <Link
           key={m.key}
           href={m.href}
@@ -89,9 +98,10 @@ export default function SiteNav() {
         </Link>
       ))}
     </nav>
+    {tabs.length > 0 && (
     <nav className="tabs site-tabs" aria-label="메뉴">
       {tabs.map((t) => {
-        const on = t.href === "/" || t.href === "/video" ? path === t.href : path.startsWith(t.href);
+        const on = t.href === "/" || t.href === "/video" || t.href === "/autodm" ? path === t.href : path.startsWith(t.href);
         return (
           <Link
             key={t.href}
@@ -105,6 +115,7 @@ export default function SiteNav() {
         );
       })}
     </nav>
+    )}
     </div>
   );
 }

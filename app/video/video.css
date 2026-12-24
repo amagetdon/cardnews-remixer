@@ -26,7 +26,7 @@
 .vd-editor { margin: 10px 0; }
 .vd-hot { margin-top: 28px; }
 .vd-hot-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
-.vd-hot-head h2 { margin: 0 0 4px; }
+.vd-hot-head h1, .vd-hot-head h2 { margin: 0 0 4px; }
 .vd-hot-filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .vd-hot-filters select { min-height: 40px; }
 .vd-grid { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }

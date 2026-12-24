@@ -45,7 +45,7 @@ export default function HotReels({ limit, onPick }: { limit?: number; onPick?: (
     <section className="vd-hot">
       <div className="vd-hot-head">
         <div>
-          <h2>{limit ? "인기 영상에서 고르기" : "인기 영상"}</h2>
+          {limit ? <h2>인기 게시물에서 고르기</h2> : <h1>인기 게시물</h1>}
           <p className="muted small">
             쇼핑 릴스 계정 {data?.accounts.length ?? 0}곳을 매일 아침 자동으로 모아요
             {data?.updatedAt ? ` · ${new Date(data.updatedAt).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })} 기준` : ""}
@@ -112,7 +112,7 @@ export default function HotReels({ limit, onPick }: { limit?: number; onPick?: (
       {limit && data && Object.keys(data.reels).length > limit && (
         <div style={{ textAlign: "center", marginTop: 16 }}>
           <Link className="btn btn-secondary" href="/video/hot">
-            인기 영상 전체 보기 →
+            인기 게시물 전체 보기 →
           </Link>
         </div>
       )}
