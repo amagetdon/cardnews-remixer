@@ -169,12 +169,12 @@ export default function VideoApp() {
   };
 
   const canStart = !running && (!!file || !!url.trim());
-  const needKey = error && /마이페이지/.test(error);
+  const needKey = error && /API 연결|마이페이지/.test(error);
 
   return (
     <div className="vd">
       <section className="card">
-        <h1>영상 만들기</h1>
+        <h1>영상 콘텐츠 만들기</h1>
         <p className="lead">쇼핑 릴스 링크를 넣고 버튼만 누르세요. 새 대본·자막·AI 목소리를 입힌 영상이 바로 나와요.</p>
         <div className="vd-row">
           <input
@@ -240,7 +240,7 @@ export default function VideoApp() {
           </ol>
           {error && (
             <div className="sf-error">
-              {error} {needKey && <Link href="/mypage">마이페이지로 가기 →</Link>}
+              {error} {needKey && <Link href="/connect">API 연결로 가기 →</Link>}
             </div>
           )}
         </section>

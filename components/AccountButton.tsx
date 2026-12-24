@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { pullUserData, signedOut } from "@/lib/cloud-sync";
 import { supabaseBrowser } from "@/lib/supabase/client";
 
-/** 오른쪽 위: 로그인 전엔 '로그인', 로그인하면 '마이페이지' (로그인 기능이 꺼져 있으면 안 보임) */
+/** 오른쪽 위: 로그인 전엔 '로그인', 로그인하면 'API 연결' + '마이페이지' (로그인 기능이 꺼져 있으면 안 보임) */
 export default function AccountButton() {
   const sb = supabaseBrowser();
   const path = usePathname();
@@ -40,9 +40,14 @@ export default function AccountButton() {
     );
   }
   return (
-    <Link className={`account-btn${path === "/mypage" ? " on" : ""}`} href="/mypage" title={email}>
-      <span className="account-dot">{email[0]?.toUpperCase()}</span>
-      마이페이지
-    </Link>
+    <>
+      <Link className={`account-btn${path === "/connect" ? " on" : ""}`} href="/connect" title="API 키·계정 연결">
+        API 연결
+      </Link>
+      <Link className={`account-btn${path === "/mypage" ? " on" : ""}`} href="/mypage" title={email}>
+        <span className="account-dot">{email[0]?.toUpperCase()}</span>
+        마이페이지
+      </Link>
+    </>
   );
 }

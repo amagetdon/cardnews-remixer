@@ -1,0 +1,11 @@
+/* API 연결 전용 — 모든 클래스는 cn- 로 시작 */
+.cn-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.cn-head h2 { margin: 0; }
+.cn-badge { font-size: 0.85rem; font-weight: 700; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); white-space: nowrap; }
+.cn-badge.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); background: color-mix(in srgb, var(--ok) 10%, transparent); }
+.cn-badge.no { color: #d97706; border-color: #d9770655; background: #d9770614; }
+.cn-uses { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.cn-uses li { font-size: 0.82rem; padding: 3px 9px; border-radius: 8px; background: var(--bg-soft); }
+.cn-test { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.cn-summary { display: grid; gap: 8px; margin: 0 0 16px; padding: 0; list-style: none; }
+.cn-summary li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius-sm); }
