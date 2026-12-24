@@ -1,0 +1,389 @@
+"use client";
+
+import { ArrayBufferTarget, Muxer } from "mp4-muxer";
+
+/**
+ * 원본 글자·워터마크 지우기 — 상용 '자막 지우개'처럼, 설치 없이 브라우저 안에서 무료로.
+ *
+ * 1) 글자 찾기: PaddleOCR 글자 위치 모델(PP-OCRv3 det, 2.4MB, Apache-2.0)로 0.25초마다 글자 자리를 찾는다.
+ *    글자 뒤 단색 상자(검은 띠·색 박스)도 같이 찾아 지운다. 화면 대부분에 계속 떠 있는 아이디·로고 글자도 포함.
+ * 2) 지우기: MI-GAN 인페인팅 모델(28MB, MIT)로 그 자리를 주변 화면으로 자연스럽게 채운다 (흐림·상자 X).
+ *    프레임마다 지우되, 지우는 자리는 앞뒤 0.3초를 합쳐 고정해서 깜빡임을 줄인다.
+ * 3) 굽기: WebCodecs 로 한 프레임씩 정확한 시각에 H.264 로 저장 (실시간 녹화가 아니라 끊김 없음).
+ *
+ * 모델·실행기는 무료 CDN(Hugging Face·jsDelivr)에서 처음 한 번 받아 브라우저 저장소에 넣어 두고 다시 쓴다.
+ * WebGPU 가 있는 브라우저(크롬·엣지 PC)에서만 돌린다 — 없으면 너무 느려서(프레임당 1초+) 건너뛴다.
+ */
+
+const ORT_URL = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.all.min.js";
+const DET_URL = "https://huggingface.co/monkt/paddleocr-onnx/resolve/main/detection/v3/det.onnx";
+const MIGAN_URL = "https://huggingface.co/andraniksargsyan/migan/resolve/main/migan_pipeline_v2.onnx";
+const CACHE = "donjakga-models-v1";
+
+type Ort = {
+  env: { wasm: { numThreads: number } };
+  Tensor: new (type: string, data: Uint8Array | Float32Array, dims: number[]) => OrtTensor;
+  InferenceSession: { create(model: Uint8Array, opts: { executionProviders: string[] }): Promise<OrtSession> };
+};
+type OrtTensor = { data: Uint8Array | Float32Array; dims: number[] };
+type OrtSession = { run(feeds: Record<string, OrtTensor>): Promise<Record<string, OrtTensor>> };
+
+let ortP: Promise<Ort> | null = null;
+function loadOrt(): Promise<Ort> {
+  const w = window as unknown as { ort?: Ort };
+  if (w.ort) return Promise.resolve(w.ort);
+  ortP ??= new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = ORT_URL;
+    s.crossOrigin = "anonymous";
+    s.onload = () => (w.ort ? resolve(w.ort) : reject(new Error("AI 실행기를 불러오지 못했어요.")));
+    s.onerror = () => {
+      ortP = null;
+      reject(new Error("AI 실행기를 불러오지 못했어요. 인터넷 연결을 확인해 주세요."));
+    };
+    document.head.appendChild(s);
+  });
+  return ortP;
+}
+
+/** 모델 파일 받기 (브라우저 저장소에 있으면 거기서) — 받은 만큼 % */
+async function modelBytes(url: string, onFrac: (f: number) => void): Promise<Uint8Array> {
+  const cache = await caches.open(CACHE).catch(() => null);
+  const hit = await cache?.match(url);
+  if (hit) {
+    onFrac(1);
+    return new Uint8Array(await hit.arrayBuffer());
+  }
+  const res = await fetch(url);
+  if (!res.ok || !res.body) throw new Error("글자 지우기 모델을 받지 못했어요.");
+  const total = Number(res.headers.get("content-length") || 0);
+  const reader = res.body.getReader();
+  const parts: Uint8Array[] = [];
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value);
+    got += value.length;
+    if (total) onFrac(Math.min(1, got / total));
+  }
+  const buf = new Uint8Array(got);
+  let o = 0;
+  for (const p of parts) {
+    buf.set(p, o);
+    o += p.length;
+  }
+  await cache?.put(url, new Response(buf.slice(), { headers: { "content-type": "application/octet-stream" } })).catch(() => {});
+  return buf;
+}
+
+/** 이 브라우저에서 글자 지우기를 쓸 수 있나 (WebGPU + WebCodecs) */
+export async function canClean(): Promise<boolean> {
+  try {
+    const gpu = (navigator as unknown as { gpu?: { requestAdapter(): Promise<unknown> } }).gpu;
+    if (!gpu || typeof VideoEncoder === "undefined" || typeof VideoFrame === "undefined") return false;
+    return !!(await gpu.requestAdapter());
+  } catch {
+    return false;
+  }
+}
+
+let modelsP: Promise<{ ort: Ort; det: OrtSession; mig: OrtSession }> | null = null;
+function loadModels(onFrac: (f: number) => void) {
+  modelsP ??= (async () => {
+    const ort = await loadOrt();
+    ort.env.wasm.numThreads = 1;
+    let a = 0,
+      b = 0;
+    const tick = () => onFrac(a * 0.08 + b * 0.92);
+    const [detB, migB] = await Promise.all([modelBytes(DET_URL, (f) => ((a = f), tick())), modelBytes(MIGAN_URL, (f) => ((b = f), tick()))]);
+    const opts = { executionProviders: ["webgpu"] };
+    const [det, mig] = await Promise.all([ort.InferenceSession.create(detB, opts), ort.InferenceSession.create(migB, opts)]);
+    return { ort, det, mig };
+  })().catch((e) => {
+    modelsP = null;
+    throw e;
+  });
+  return modelsP;
+}
+
+type Rect = { x: number; y: number; w: number; h: number };
+
+/** 시점을 옮기고 그 장면이 실제로 그려질 때까지 기다린다 */
+function seekTo(v: HTMLVideoElement, t: number): Promise<void> {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(finish, 2000);
+    v.onseeked = () => {
+      v.onseeked = null;
+      if ("requestVideoFrameCallback" in v) {
+        v.requestVideoFrameCallback(() => finish());
+        setTimeout(finish, 120);
+      } else finish();
+    };
+    v.currentTime = t;
+  });
+}
+
+/** 글자 위치 찾기 (DBNet) → 원본 픽셀 좌표 상자들 */
+/** text = 넓힌 글자 상자(같은 자리 판단용), area = 실제로 지울 자리(단색 상자면 상자째) */
+async function detectText(m: { ort: Ort; det: OrtSession }, img: ImageData): Promise<{ text: Rect; area: Rect; plate: boolean }[]> {
+  const { width: w, height: h } = img;
+  const DW = 544;
+  const DH = Math.max(32, Math.round((h * DW) / w / 32) * 32);
+  const c = new OffscreenCanvas(DW, DH);
+  const cx = c.getContext("2d")!;
+  cx.drawImage(await createImageBitmap(img), 0, 0, DW, DH);
+  const d = cx.getImageData(0, 0, DW, DH).data;
+  const n = DW * DH;
+  const x = new Float32Array(3 * n);
+  const mean = [0.485, 0.456, 0.406];
+  const std = [0.229, 0.224, 0.225];
+  // PaddleOCR 은 BGR 순서
+  for (let i = 0; i < n; i++) {
+    x[i] = (d[i * 4 + 2] / 255 - mean[0]) / std[0];
+    x[i + n] = (d[i * 4 + 1] / 255 - mean[1]) / std[1];
+    x[i + 2 * n] = (d[i * 4] / 255 - mean[2]) / std[2];
+  }
+  const out = await m.det.run({ x: new m.ort.Tensor("float32", x, [1, 3, DH, DW]) });
+  const prob = Object.values(out)[0].data as Float32Array;
+  // 연결된 덩어리 → 상자
+  const seen = new Uint8Array(n);
+  const boxes: Rect[] = [];
+  const tight: Rect[] = [];
+  const stack: number[] = [];
+  for (let i = 0; i < n; i++) {
+    if (seen[i] || prob[i] < 0.3) continue;
+    let x0 = DW,
+      y0 = DH,
+      x1 = 0,
+      y1 = 0,
+      area = 0;
+    stack.push(i);
+    seen[i] = 1;
+    while (stack.length) {
+      const p = stack.pop()!;
+      const px = p % DW;
+      const py = (p - px) / DW;
+      area++;
+      if (px < x0) x0 = px;
+      if (px > x1) x1 = px;
+      if (py < y0) y0 = py;
+      if (py > y1) y1 = py;
+      for (const q of [p - 1, p + 1, p - DW, p + DW]) {
+        if (q < 0 || q >= n || seen[q] || prob[q] < 0.3) continue;
+        if ((q === p - 1 && px === 0) || (q === p + 1 && px === DW - 1)) continue;
+        seen[q] = 1;
+        stack.push(q);
+      }
+    }
+    const bh = y1 - y0 + 1;
+    if (area < 24 || bh < DH * 0.006) continue;
+    const sx = w / DW,
+      sy = h / DH;
+    // DBNet 은 글자 안쪽으로 줄인 영역을 주므로 글자 높이만큼 넓힌다 (테두리·그림자까지)
+    // 가로는 글자 한 자 넘게 더 넓힌다 — 문장 끝 이모지(🚨✨ 등)는 글자로 안 잡혀서 남기 쉬움
+    const pad = bh * sy * 0.6 + 6;
+    const padX = bh * sy * 2 + 6;
+    const tp = bh * sy * 0.35 + 3; // 글자에 딱 붙은 상자 (단색 상자 찾기용)
+    boxes.push({ x: x0 * sx - padX, y: y0 * sy - pad, w: (x1 - x0 + 1) * sx + padX * 2, h: bh * sy + pad * 2 });
+    tight.push({ x: x0 * sx - tp, y: y0 * sy - tp, w: (x1 - x0 + 1) * sx + tp * 2, h: bh * sy + tp * 2 });
+  }
+  // 글자 뒤 단색 상자가 있으면 상자째로, 없으면 넓힌 글자 상자
+  return boxes.map((b, i) => {
+    const text = clampRect(b, w, h);
+    const plate = growPlate(img, clampRect(tight[i], w, h)) ?? growPlate(img, text);
+    return { text, area: plate ?? text, plate: !!plate };
+  });
+}
+
+function clampRect(r: Rect, w: number, h: number): Rect {
+  const x = Math.max(0, Math.floor(r.x));
+  const y = Math.max(0, Math.floor(r.y));
+  return { x, y, w: Math.max(1, Math.min(w, Math.ceil(r.x + r.w)) - x), h: Math.max(1, Math.min(h, Math.ceil(r.y + r.h)) - y) };
+}
+
+/** 글자 뒤 단색 상자(검은 띠·색 박스)가 있으면 그 상자 끝까지 넓힌다 — 글자만 지우면 빈 상자가 남으니까 */
+function growPlate(img: ImageData, r: Rect): Rect | null {
+  const { width: w, height: h, data } = img;
+  const lum = (x: number, y: number) => {
+    const i = (y * w + x) * 4;
+    return [data[i], data[i + 1], data[i + 2]];
+  };
+  // 글자 상자 바로 위·아래 줄의 색 — 상자 안 여백이라면 고른 한 가지 색
+  const ring: number[][] = [];
+  for (let x = r.x; x < r.x + r.w; x += 2) {
+    if (r.y - 2 >= 0) ring.push(lum(x, r.y - 2));
+    if (r.y + r.h + 1 < h) ring.push(lum(x, r.y + r.h + 1));
+  }
+  if (ring.length < 8) return null;
+  const avg = [0, 1, 2].map((k) => ring.reduce((a, p) => a + p[k], 0) / ring.length);
+  const sd = Math.sqrt(ring.reduce((a, p) => a + (p[0] - avg[0]) ** 2 + (p[1] - avg[1]) ** 2 + (p[2] - avg[2]) ** 2, 0) / ring.length / 3);
+  if (sd > 18) return null; // 단색 상자 아님
+  const near = (p: number[]) => Math.abs(p[0] - avg[0]) + Math.abs(p[1] - avg[1]) + Math.abs(p[2] - avg[2]) < 54;
+  const rowOk = (y: number) => {
+    let ok = 0, all = 0;
+    for (let x = r.x; x < r.x + r.w; x += 2) (all++, near(lum(x, y)) && ok++);
+    return ok / all > 0.75;
+  };
+  const colOk = (x: number) => {
+    let ok = 0, all = 0;
+    for (let y = r.y; y < r.y + r.h; y += 2) (all++, near(lum(x, y)) && ok++);
+    return ok / all > 0.75;
+  };
+  // 방향마다 따로, 글자 상자 폭·높이 그대로 바깥으로 훑는다 (옆 배경으로 번지지 않게)
+  let y0 = r.y, y1 = r.y + r.h, x0 = r.x, x1 = r.x + r.w;
+  const lim = Math.round(h * 0.2);
+  while (y0 > 0 && r.y - y0 < lim && rowOk(y0 - 1)) y0--;
+  while (y1 < h - 1 && y1 - (r.y + r.h) < lim && rowOk(y1)) y1++;
+  while (x0 > 0 && r.x - x0 < w * 0.3 && colOk(x0 - 1)) x0--;
+  while (x1 < w - 1 && x1 - (r.x + r.w) < w * 0.3 && colOk(x1)) x1++;
+  // 상자라기엔 너무 크게 퍼졌으면(벽·하늘 같은 단색 배경) 상자가 아니다
+  if (r.y - y0 >= lim || y1 - (r.y + r.h) >= lim || (x1 - x0) * (y1 - y0) > r.w * r.h * 8) return null;
+  // 둥근 모서리·흐린 테두리까지 남지 않게 넉넉히
+  const m = Math.max(10, Math.round((y1 - y0) * 0.15));
+  return clampRect({ x: x0 - m, y: y0 - m, w: x1 - x0 + m * 2, h: y1 - y0 + m * 2 }, w, h);
+}
+
+export type CleanResult = { src: string; frames: number; boxes: number; seconds: number };
+
+/**
+ * 영상 하나에서 박힌 글자·워터마크를 지운 새 영상(소리 없음, 원본 해상도) 만들기.
+ * maxSec: 앞에서부터 이만큼만 (이어 붙일 때 쓰는 길이만)
+ */
+export async function cleanVideo(src: string, maxSec: number, onProgress: (f: number, note: string) => void): Promise<CleanResult> {
+  const t0 = performance.now();
+  if (!modelsP) onProgress(0, "글자 지우기 AI 준비 중 (처음 한 번 30MB 받기)");
+  const m = await loadModels((f) => onProgress(f * 0.05, "글자 지우기 AI 준비 중 (처음 한 번 30MB 받기)"));
+
+  const v = document.createElement("video");
+  v.muted = true;
+  v.playsInline = true;
+  v.preload = "auto";
+  v.src = src;
+  await new Promise<void>((resolve, reject) => {
+    v.onloadeddata = () => resolve();
+    v.onerror = () => reject(new Error("영상을 열지 못했어요."));
+  });
+  const dur = Math.min(maxSec, v.duration || maxSec);
+  // 너무 큰 영상은 가로 1080 으로 (짝수 크기)
+  const sc = Math.min(1, 1080 / v.videoWidth);
+  const W = Math.round((v.videoWidth * sc) / 2) * 2;
+  const H = Math.round((v.videoHeight * sc) / 2) * 2;
+  const canvas = new OffscreenCanvas(W, H);
+  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+
+  // 1) 0.25초마다 글자 자리 찾기
+  const STEP = 0.25;
+  const marks: { t: number; boxes: { text: Rect; area: Rect; plate: boolean }[] }[] = [];
+  const nS = Math.max(1, Math.ceil(dur / STEP));
+  for (let i = 0; i <= nS; i++) {
+    const t = Math.min(dur - 0.02, i * STEP);
+    await seekTo(v, Math.max(0, t));
+    ctx.drawImage(v, 0, 0, W, H);
+    marks.push({ t, boxes: await detectText(m, ctx.getImageData(0, 0, W, H)) });
+    onProgress(0.05 + (0.15 * (i + 1)) / (nS + 1), `원본 글자·워터마크 찾는 중 ${Math.round(((i + 1) / (nS + 1)) * 100)}%`);
+  }
+  // 자리 안정: 앞뒤 0.3초 안에 나온 상자를 모두 합친다 (글자가 깜빡이며 남지 않게)
+  // 화면에 '붙어 있는' 글자만 지운다: 0.25초 뒤나 앞에도 거의 같은 자리(겹침 88%+)에 있어야 함.
+  // 제품 상자·간판처럼 장면 속 글자는 카메라·손 따라 움직여서 빠진다 (그건 지우면 제품이 망가짐)
+  const iou = (a: Rect, b: Rect) => {
+    const ix = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
+    const iy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+    const i = ix * iy;
+    return i / (a.w * a.h + b.w * b.h - i || 1);
+  };
+  const stable = marks.map((s, i) => ({
+    t: s.t,
+    boxes: s.boxes.filter((b) => [marks[i - 1], marks[i + 1]].some((o) => o?.boxes.some((c) => iou(b.text, c.text) >= 0.88))).map((b) => {
+        // 이 장면에서 상자를 못 찾았어도, 2초 안 같은 자리 글자에서 상자를 찾았으면 그 상자로 (상자 조각이 남지 않게)
+        if (b.plate) return b.area;
+        const same = marks.filter((o) => Math.abs(o.t - s.t) <= 2).flatMap((o) => o.boxes.filter((c) => c.plate && iou(b.text, c.text) >= 0.8));
+        return same.length ? same.reduce((a, c) => (c.area.w * c.area.h > a.area.w * a.area.h ? c : a)).area : b.area;
+      }),
+  }));
+  // 자리 안정: 앞뒤 0.3초 안에 나온 상자를 모두 합친다 (글자가 깜빡이며 남지 않게)
+  const rectsAt = (t: number) => stable.filter((s) => Math.abs(s.t - t) <= 0.3).flatMap((s) => s.boxes);
+
+  // 2) 한 프레임씩 지우고 3) 굽기
+  const FPS = 30;
+  const total = Math.max(1, Math.floor(dur * FPS));
+  const target = new ArrayBufferTarget();
+  const muxer = new Muxer({ target, video: { codec: "avc", width: W, height: H, frameRate: FPS }, fastStart: "in-memory" });
+  let encErr: Error | null = null;
+  const enc = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: (e) => (encErr = e as Error) });
+  enc.configure({ codec: W * H > 1280 * 720 ? "avc1.640028" : "avc1.64001f", width: W, height: H, bitrate: 14_000_000, framerate: FPS });
+  let boxCount = 0;
+  for (let i = 0; i < total; i++) {
+    if (encErr) throw encErr;
+    const t = i / FPS;
+    await seekTo(v, t);
+    ctx.drawImage(v, 0, 0, W, H);
+    const rs = rectsAt(t);
+    if (rs.length) {
+      boxCount += rs.length;
+      await inpaint(m, ctx, rs, W, H);
+    }
+    const frame = new VideoFrame(canvas, { timestamp: Math.round((i * 1e6) / FPS), duration: Math.round(1e6 / FPS) });
+    enc.encode(frame, { keyFrame: i % 60 === 0 });
+    frame.close();
+    while (enc.encodeQueueSize > 8) await new Promise((r) => setTimeout(r, 5));
+    if (i % 3 === 0) onProgress(0.2 + (0.8 * (i + 1)) / total, `원본 글자·워터마크 지우는 중 ${Math.round(((i + 1) / total) * 100)}%`);
+  }
+  await enc.flush();
+  enc.close();
+  muxer.finalize();
+  v.removeAttribute("src");
+  v.load();
+  onProgress(1, "원본 글자·워터마크 지우기 끝");
+  return {
+    src: URL.createObjectURL(new Blob([target.buffer], { type: "video/mp4" })),
+    frames: total,
+    boxes: boxCount,
+    seconds: (performance.now() - t0) / 1000,
+  };
+}
+
+/** 지울 자리들을 한 번에 — 자리들을 감싼 영역만 잘라 MI-GAN 에 넣고, 지운 자리만 되돌려 붙인다 */
+async function inpaint(m: { ort: Ort; mig: OrtSession }, ctx: OffscreenCanvasRenderingContext2D, rs: Rect[], W: number, H: number) {
+  const PAD = 96; // 주변을 넉넉히 보여 줘야 자연스럽게 채운다
+  const bx0 = Math.max(0, Math.min(...rs.map((r) => r.x)) - PAD);
+  const by0 = Math.max(0, Math.min(...rs.map((r) => r.y)) - PAD);
+  const bx1 = Math.min(W, Math.max(...rs.map((r) => r.x + r.w)) + PAD);
+  const by1 = Math.min(H, Math.max(...rs.map((r) => r.y + r.h)) + PAD);
+  const cw = bx1 - bx0,
+    ch = by1 - by0;
+  if (cw < 8 || ch < 8) return;
+  const img = ctx.getImageData(bx0, by0, cw, ch);
+  const d = img.data;
+  const n = cw * ch;
+  const planar = new Uint8Array(3 * n);
+  const mask = new Uint8Array(n).fill(255); // 255 = 그대로, 0 = 지울 곳
+  for (let i = 0; i < n; i++) {
+    planar[i] = d[i * 4];
+    planar[i + n] = d[i * 4 + 1];
+    planar[i + 2 * n] = d[i * 4 + 2];
+  }
+  for (const r of rs) {
+    const x0 = Math.max(0, r.x - bx0),
+      y0 = Math.max(0, r.y - by0);
+    const x1 = Math.min(cw, r.x + r.w - bx0),
+      y1 = Math.min(ch, r.y + r.h - by0);
+    for (let y = y0; y < y1; y++) mask.fill(0, y * cw + x0, y * cw + x1);
+  }
+  const out = await m.mig.run({ image: new m.ort.Tensor("uint8", planar, [1, 3, ch, cw]), mask: new m.ort.Tensor("uint8", mask, [1, 1, ch, cw]) });
+  const res = Object.values(out)[0].data as Uint8Array;
+  for (let i = 0; i < n; i++) {
+    if (mask[i]) continue;
+    d[i * 4] = res[i];
+    d[i * 4 + 1] = res[i + n];
+    d[i * 4 + 2] = res[i + 2 * n];
+  }
+  ctx.putImageData(img, bx0, by0);
+}
