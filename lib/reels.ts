@@ -4,6 +4,7 @@ export type HotReel = {
   account: string;
   takenAt: number;
   views: number | null;
+  likes?: number | null;
   comments: number;
   duration: number | null;
   caption: string;
