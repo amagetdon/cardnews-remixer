@@ -15,6 +15,7 @@ type KeyState = {
   expired?: boolean;
   isAdmin?: boolean;
   hasPassword?: boolean;
+  serverKey?: boolean;
   hasKey?: boolean;
   last4?: string | null;
   updatedAt?: string | null;
@@ -184,7 +185,7 @@ export default function MyPage() {
         {st.hasKey ? (
           <div className="key-status ok">
             <span>✅ OpenAI 연결됨</span>
-            <b>sk-…{st.last4}</b>
+            <b>{st.serverKey ? "운영자 키" : `sk-…${st.last4}`}</b>
           </div>
         ) : (
           <div className="key-status">⚠️ 아직 OpenAI API 키가 없어요.</div>

@@ -25,9 +25,9 @@ export async function requestApiKey(opts: { operatorFallback?: boolean } = {}): 
   await requireMember(user);
   const { data } = await supabaseAdmin().from("user_secrets").select("openai_key_enc").eq("user_id", user.id).maybeSingle();
   if (!data?.openai_key_enc) {
-    // 관리자도 예외 없이 본인이 넣은 키만 쓴다 (운영자 키 대납 없음)
-    // operatorFallback: 숨김 숏폼 탭 테스터만 운영자가 허락한 경우
-    if (opts.operatorFallback && !isAdmin(user) && hasApiKey()) return process.env.OPENAI_API_KEY!;
+    // 관리자는 따로 넣지 않아도 서버에 넣어 둔 운영자 키(OPENAI_API_KEY)를 쓴다
+    // operatorFallback: 숏폼 테스터처럼 운영자가 허락한 경우도 마찬가지
+    if ((isAdmin(user) || opts.operatorFallback) && hasApiKey()) return process.env.OPENAI_API_KEY!;
     throw new NeedKeyError("API 연결 화면(/connect)에서 내 OpenAI API 키를 먼저 넣어 주세요.");
   }
   try {
