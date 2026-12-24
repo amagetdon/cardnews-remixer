@@ -1,13 +1,15 @@
 import { NextResponse } from "next/server";
 import { requestApiKey } from "@/lib/user-key";
 import { withApiKey } from "@/lib/openai";
-import { makeVideoPlan } from "@/lib/video/script";
+import { ctaText, makeVideoPlan, slotsText } from "@/lib/video/script";
+import { judgeVersions, writeVersion } from "@/lib/video/writer";
+import { clampPersona, type Persona } from "@/lib/video/persona";
 import { requireVideo, videoFail } from "@/lib/video/access";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
 
-type Body = { frames?: { t: number; dataUrl: string }[]; caption?: string; keyword?: string; duration?: number; slots?: { start: number; end: number; y: number }[]; maxChars?: number };
+type Body = { frames?: { t: number; dataUrl: string }[]; caption?: string; keyword?: string; duration?: number; slots?: { start: number; end: number; y: number }[]; maxChars?: number; personas?: Persona[]; speed?: number };
 
 /** 장면 캡처 + 캡션 → 상단 제목 + 내레이션(자막) + 캡션 */
 export async function POST(req: Request) {
@@ -17,17 +19,33 @@ export async function POST(req: Request) {
     const frames = (b.frames ?? []).filter((f) => typeof f.dataUrl === "string" && f.dataUrl.startsWith("data:image/")).slice(0, 16);
     if (!frames.length) return NextResponse.json({ error: "영상 장면을 읽지 못했어요." }, { status: 400 });
     const key = await requestApiKey(); // 이용자 본인 키만 (운영자 키 대납 없음)
-    const plan = await withApiKey(key, () =>
-      makeVideoPlan({
-        frames,
-        caption: (b.caption ?? "").slice(0, 3000),
-        keyword: (b.keyword ?? "").trim().slice(0, 20),
-        duration: Math.max(1, Number(b.duration) || 10),
-        maxChars: Number(b.maxChars) || undefined,
-        slots: (b.slots ?? []).slice(0, 20).map((x) => ({ start: Number(x.start) || 0, end: Number(x.end) || 0, y: Number(x.y) || 0 })),
-      }),
-    );
-    return NextResponse.json(plan);
+    const base = {
+      frames,
+      caption: (b.caption ?? "").slice(0, 3000),
+      keyword: (b.keyword ?? "").trim().slice(0, 20),
+      duration: Math.max(1, Number(b.duration) || 10),
+      maxChars: Number(b.maxChars) || undefined,
+      slots: (b.slots ?? []).slice(0, 20).map((x) => ({ start: Number(x.start) || 0, end: Number(x.end) || 0, y: Number(x.y) || 0 })),
+    };
+    const personas = (Array.isArray(b.personas) ? b.personas : []).slice(0, 6).map(clampPersona);
+    if (!personas.length) return NextResponse.json(await withApiKey(key, () => makeVideoPlan(base)));
+    // 고른 페르소나마다 대본 하나씩 동시에 → 저장 전 검사·다시 쓰기 → 컷 맞춤 심사로 장면 없는 줄이 적은 순 (하나가 실패해도 나머지로)
+    const input = {
+      frames: base.frames,
+      caption: base.caption,
+      cta: "",
+      duration: base.duration,
+      maxChars: Math.max(8, Math.min(24, Math.round(base.maxChars || 16))),
+      speed: Math.min(1.5, Math.max(0.7, Number(b.speed) || 1.2)),
+      slotText: slotsText(base.slots),
+    };
+    const plans = await withApiKey(key, async () => {
+      const done = (await Promise.allSettled(personas.map((x) => writeVersion(x, { ...input, cta: x.cta.trim() || ctaText(base.keyword) }))))
+        .flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+      if (!done.length) throw new Error("대본을 만들지 못했어요.");
+      return judgeVersions(done, { ...input, cta: ctaText(base.keyword) }, personas);
+    });
+    return NextResponse.json({ plans });
   } catch (e) {
     return videoFail(e, "plan");
   }

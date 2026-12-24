@@ -95,3 +95,155 @@ export async function renderVideo(
   await ac?.close();
   return { blob: new Blob(chunks, { type: mime.split(";")[0] }), ext };
 }
+
+/** 한 영상 요소를 그 시각으로 옮기고 그 화면이 준비될 때까지 */
+function seekTo(v: HTMLVideoElement, t: number): Promise<void> {
+  return new Promise((resolve) => {
+    const target = Math.min(Math.max(0, t), Math.max(0, (v.duration || 0) - 0.05));
+    if (Math.abs(v.currentTime - target) < 0.02 && v.readyState >= 2) return resolve();
+    const done = () => {
+      clearTimeout(to);
+      resolve();
+    };
+    const to = setTimeout(done, 1500);
+    v.addEventListener("seeked", done, { once: true });
+    v.currentTime = target;
+  });
+}
+
+/**
+ * 컷 편집 굽기 — 자막 1줄 = 목소리 1조각 = 화면 1컷.
+ * cuts[k] 시각(at)이 되면 원본의 from 지점 화면으로 바꾼다. 영상 요소 두 개를 번갈아 써서
+ * 다음 컷 화면을 미리 맞춰 두므로 컷이 바뀔 때 멈칫하지 않는다. 길이는 total(목소리 끝 + 여유)로 딱 맞춘다.
+ */
+export async function renderEdited(
+  src: string,
+  o: Overlay,
+  narration: { lines: Line[]; clips: AudioBuffer[] },
+  cuts: { at: number; from: number }[],
+  total: number,
+  onProgress: (f: number) => void,
+): Promise<{ blob: Blob; ext: string }> {
+  const { mime, ext } = pickMime(true);
+  const vids = [await loadVideo(src), await loadVideo(src)];
+  vids.forEach((v) => (v.muted = true));
+  const canvas = document.createElement("canvas");
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext("2d")!;
+  const layer = makeLayer();
+  const stream = canvas.captureStream(30);
+  const ac = new AudioContext();
+  await ac.resume();
+  const dest = ac.createMediaStreamDestination();
+  dest.stream.getAudioTracks().forEach((tr) => stream.addTrack(tr));
+  // 소리 길을 끝까지 열어 둔다 — 목소리가 없는 구간에 녹음이 멈춰 소리 트랙이 영상보다 짧아지고 댓글 안내 끝이 잘리는 것을 막음 (들리지 않는 아주 작은 값)
+  const keep = ac.createConstantSource();
+  keep.offset.value = 1e-4;
+  keep.connect(dest);
+  keep.start();
+  const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 16_000_000 });
+  const chunks: Blob[] = [];
+  rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  const stopped = new Promise<void>((r) => (rec.onstop = () => r()));
+
+  let cur = 0;
+  let active = vids[0];
+  await seekTo(vids[0], cuts[0]?.from ?? 0);
+  if (cuts[1]) await seekTo(vids[1], cuts[1].from);
+  const draw = (t: number) => {
+    drawComposite(ctx, layer, active, o, { t, dur: total });
+    onProgress(Math.min(1, t / total));
+  };
+  draw(0);
+  rec.start(500);
+  await active.play();
+  const t0 = ac.currentTime + 0.05;
+  narration.clips.forEach((buf, i) => {
+    const l = narration.lines[i];
+    if (!l || !buf) return;
+    const s = ac.createBufferSource();
+    s.buffer = buf;
+    s.connect(dest);
+    s.start(t0 + l.start);
+  });
+  await new Promise<void>((resolve) => {
+    const tick = () => {
+      const t = ac.currentTime - t0;
+      if (t >= total) return resolve();
+      let k = cur;
+      while (k + 1 < cuts.length && t >= cuts[k + 1].at) k++;
+      if (k !== cur) {
+        // 미리 맞춰 둔 다른 영상 요소로 바꾸고, 쓰던 것은 그다음 컷 자리로 옮겨 둔다
+        const next = active === vids[0] ? vids[1] : vids[0];
+        const prev = active;
+        if (Math.abs(next.currentTime - cuts[k].from) > 0.15) next.currentTime = cuts[k].from;
+        void next.play();
+        active = next;
+        prev.pause();
+        cur = k;
+        if (cuts[k + 1]) void seekTo(prev, cuts[k + 1].from);
+      }
+      // 소스 끝에 닿으면 멈춘 화면 대신 처음부터 (보통은 컷이 먼저 바뀐다)
+      if (active.ended) {
+        active.currentTime = 0;
+        void active.play();
+      }
+      draw(Math.max(0, t));
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  // 녹화기는 소리를 조금 늦게 받아 쓴다 — 바로 멈추면 댓글 안내 끝 0.3~0.5초가 잘린다. 마지막 화면 그대로 잠깐 더 녹화
+  vids.forEach((v) => v.pause());
+  const hold = 0.1 + (ac.outputLatency || 0) + (ac.baseLatency || 0);
+  const until = performance.now() + hold * 1000;
+  await new Promise<void>((resolve) => {
+    const tick = () => {
+      draw(total);
+      if (performance.now() >= until) return resolve();
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  rec.stop();
+  await stopped;
+  await ac.close();
+  return { blob: new Blob(chunks, { type: mime.split(";")[0] }), ext };
+}
+
+/** 완성 영상의 소리에서 말 사이 빈 곳(0.3초 넘는 무음) 찾기 — 자동 검사 */
+export async function checkSilence(blob: Blob): Promise<{ gaps: { start: number; end: number }[]; length: number; lastVoiceEnd: number } | null> {
+  try {
+    const { innerSilences, voicedChunks } = await import("./voice");
+    const ac = new OfflineAudioContext(1, 44100, 44100);
+    const buf = await ac.decodeAudioData(await blob.arrayBuffer());
+    const x = buf.getChannelData(0);
+    const ch = voicedChunks(x, buf.sampleRate, { ratio: 0.03, minSilence: 0.05, pad: 0, win: 0.01 });
+    return { gaps: innerSilences(x, buf.sampleRate, 0.3), length: buf.duration, lastVoiceEnd: ch.length ? ch[ch.length - 1][1] / buf.sampleRate : 0 };
+  } catch {
+    return null;
+  }
+}
+
+/** 완성 영상에서 그 시각들의 화면을 작은 사진으로 (장면 점수용) */
+export async function grabFrames(blob: Blob, times: number[], w = 270): Promise<string[]> {
+  const url = URL.createObjectURL(blob);
+  try {
+    const v = await loadVideo(url);
+    v.muted = true;
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = Math.round((w * 16) / 9);
+    const ctx = c.getContext("2d")!;
+    const out: string[] = [];
+    for (const t of times) {
+      await seekTo(v, t);
+      ctx.drawImage(v, 0, 0, c.width, c.height);
+      out.push(c.toDataURL("image/jpeg", 0.7));
+    }
+    return out;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
