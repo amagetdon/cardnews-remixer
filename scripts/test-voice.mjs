@@ -99,14 +99,24 @@ test("컷: AI 가 고른 제품 장면 근처에서만 고른다 — 소스 끝 
   const allowed = sceneWindows(scenes, 30, 1, 3);
   const cuts = planCuts([...scenes, scenes[0]], durs, starts, 30, { allowed, reuseLast: true });
   assert.equal(cuts.length, durs.length);
-  for (const c of cuts) assert.ok(c.from + c.dur <= 15.1, `제품 구간 밖 ${c.from}`);
+  // 소스 끝(25초 뒤 다른 제품)으로는 안 감 — 구간 안, 빈 곳 없으면 원하는 장면 6초 안
+  for (const c of cuts) assert.ok(c.from + c.dur <= 22, `다른 제품 쪽으로 감 ${c.from}`);
   // 마지막(댓글 안내) 컷은 후킹 장면(제품이 가장 잘 보이는 곳) 다시 쓰기 허용
   assert.ok(Math.abs(cuts[cuts.length - 1].from - 2) < 0.6, `CTA ${cuts[cuts.length - 1].from}`);
   // 넉넉하면 반복 없음
   const sc2 = [2, 5, 8, 11, 14, 17];
   const c2 = planCuts([...sc2, sc2[0]], durs, starts, 30, { allowed: sceneWindows(sc2, 30, 1, 3), reuseLast: true });
   assert.equal(repeatedCuts(c2), 0);
-  for (const c of c2) assert.ok(c.from + c.dur <= 20.1);
+  for (const c of c2) assert.ok(c.from + c.dur <= 25);
+});
+test("컷: AI 장면이 몰려 있어도 같은 장면 반복 대신 가까운 빈 곳 (운영 12/27 13컷 중 겹침 10)", () => {
+  const scenes = [2, 2.5, 3, 4, 4.2, 5, 6, 6.5, 7, 8, 9, 10];
+  const durs = [...scenes.map(() => 1.7), 2.4];
+  const starts = durs.reduce((a, d, i) => [...a, i ? a[i - 1] + durs[i - 1] : 0], []);
+  const cuts = planCuts([...scenes, scenes[0]], durs, starts, 60, { allowed: sceneWindows(scenes, 60, 1.5, 6), reuseLast: true });
+  assert.equal(repeatedCuts(cuts), 0, cuts.map((c) => c.from.toFixed(1)).join(","));
+  // 가까이 먼저 — 원하는 장면에서 너무 멀리 가지 않음
+  cuts.slice(0, -1).forEach((c, i) => assert.ok(Math.abs(c.from - scenes[i]) <= 20, `멀리 감 ${i} ${c.from}`));
 });
 
 test("댓글 안내 끝까지 — 마지막 목소리가 예정된 끝까지 와야 통과 (끝에 무음만 있으면 통과하던 문제)", () => {

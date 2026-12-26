@@ -19,7 +19,7 @@ export function planCuts(
   durs: number[],
   starts: number[],
   srcDur: number,
-  opts: { allowed?: [number, number][]; reuseLast?: boolean } = {},
+  opts: { allowed?: [number, number][]; reuseLast?: boolean; near?: number } = {},
 ): Cut[] {
   const allowed = (opts.allowed ?? []).map(([a, b]) => [Math.max(0, a), Math.min(srcDur, b)] as [number, number]).filter(([a, b]) => b - a > 0.2);
   const inside = (f: number, d: number) => !allowed.length || allowed.some(([a, b]) => f >= a - 0.05 && f + Math.min(d, b - a) <= b + 0.05);
@@ -42,7 +42,28 @@ export function planCuts(
         break;
       }
     }
+    // 제품 장면 안에 빈 곳이 없으면 — 같은 장면을 또 쓰기보다 원하는 장면 가까이(같은 소스 안, 앞뒤 near 초)의 빈 곳.
+    // (멀리 가면 소스 끝 다른 제품으로 밀려나므로 가까이만. 운영 12/27: 구간만 고집하니 13컷 중 겹친 장면 10)
+    if (best < 0 && allowed.length && i < durs.length - 1) {
+      const near = opts.near ?? 10;
+      for (let r = 0; r <= near && best < 0; r += 0.1)
+        for (const f of [want + r, want - r]) {
+          if (f < 0 || f > maxFrom(d)) continue;
+          if (overlap(f, f + d) > 0.05 || contiguous(f)) continue;
+          best = f;
+          break;
+        }
+    }
     if (best < 0 && opts.reuseLast && i === durs.length - 1) best = want;
+    // 그래도 없으면 예전처럼 어디든 빈 곳 (같은 장면 반복이 더 눈에 띔 — 다른 제품 컷은 굽고 난 뒤 장면 심사가 바꾼다)
+    if (best < 0 && allowed.length && i < durs.length - 1)
+      for (let r = 0; r <= srcDur && best < 0; r += 0.1)
+        for (const f of [want + r, want - r]) {
+          if (f < 0 || f > maxFrom(d)) continue;
+          if (overlap(f, f + d) > 0.05 || contiguous(f)) continue;
+          best = f;
+          break;
+        }
     if (best < 0 && allowed.length) {
       // 제품 장면 안에 빈 곳이 없음 — 밖(다른 제품)으로 나가지 말고 안에서 가장 덜 겹치고 앞 컷과 먼 자리
       let score = Infinity;
