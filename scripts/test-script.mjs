@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { BUILTIN_PERSONAS, lengthRange, copiedRun } from "../lib/video/persona.ts";
 import { checkScript, chars, paceBudget, targetRange, tidyCaption, tidyLine } from "../lib/video/quality.ts";
+import { DISCLOSURE } from "../lib/caption.ts";
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log("ok", name); };
@@ -45,7 +46,16 @@ test("소스 길이 예산 — 1.2배, 초당 6.6자, 여유 10%", () => {
 test("줄 정리·캡션 정리 — 마침표·이모지 빼기, 해시태그 빼기, 첫 줄 이모지 하나", () => {
   assert.equal(tidyLine("진짜 편해요!! ✨"), "진짜 편해요");
   const c = tidyCaption("이거 하나로 끝 ✨🔥\n\n본문이에요 #살림템 #쿠팡\n\n" + CTA, CTA);
-  assert.equal(c, "이거 하나로 끝 ✨\n\n본문이에요\n\n" + CTA);
+  assert.equal(c, "이거 하나로 끝 ✨\n\n본문이에요\n\n" + CTA + "\n\n" + DISCLOSURE);
+});
+
+test("캡션 구조 — [광고] 줄·잘못된 고지는 빼고, 후킹 → 본문 → 댓글 안내 → 쿠팡 파트너스 고지(맨 끝, 정확한 문구)", () => {
+  assert.equal(DISCLOSURE, "이 포스팅은 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.");
+  const c = tidyCaption("[광고] 쿠팡 파트너스 활동으로 수수료를 받을 수 있어요\n\n폰에 렌즈를 끼워 봤어요 📸\n\n멀리 있는 등대도 담겨요.\n\n" + CTA + "\n\n*쿠팡파트너스 활동의 일환으로 일정액의 수수료를 제공받습니다*", CTA);
+  assert.equal(c, "폰에 렌즈를 끼워 봤어요 📸\n\n멀리 있는 등대도 담겨요.\n\n" + CTA + "\n\n" + DISCLOSURE);
+  assert.ok(!c.includes("[광고]"));
+  assert.ok(c.endsWith(DISCLOSURE));
+  assert.equal(c.split(DISCLOSURE).length, 2, "고지는 한 번만");
 });
 
 console.log(`\n${n}개 통과`);

@@ -16,7 +16,7 @@ import type { Template } from "./templates";
  * 핵심: 비밀재료의 **실제 이름은 절대 쓰지 않는다.** 그걸 알려면 링크를 눌러야 하는 게 이 DM의 장치다.
  */
 
-export const DM_DISCLOSURE = "*쿠팡파트너스 활동의 일환으로 일정액의 수수료를 제공받습니다.*";
+export const DM_DISCLOSURE = "*이 포스팅은 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.*";
 export const DM_STEPS_HEADING = "🧑‍🍳 만드는 법";
 
 /** DM 첫 줄 — 항상 이 문구로 고정 (반말 섞이지 않게) */
@@ -28,7 +28,7 @@ export const PRODUCT_DM = [
   "댓글로 요청하신 제품 정보 드립니다!",
   "아래 버튼 클릭👇",
   "📍들어가서 검색창에\n< 0 or 제품명 > 검색해주세요!",
-  "*쿠팡파트너스 활동의 일환으로 일정액의 수수료를 제공받습니다*",
+  DM_DISCLOSURE,
 ].join("\n\n");
 
 /** 단계 번호 이모지 (앱이 붙여 형식을 보장한다) */

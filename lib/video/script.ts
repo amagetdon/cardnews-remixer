@@ -3,6 +3,7 @@ import type { ResponseInputContent } from "openai/resources/responses/responses"
 import { z } from "zod";
 import { TEXT_MODEL, isMockMode, openai } from "@/lib/openai";
 import { copiedRun } from "./persona";
+import { tidyCaption } from "./quality";
 import { ctaText, withEnds, type VideoPlan, type VoiceId } from "./shared";
 export * from "./shared";
 
@@ -27,7 +28,7 @@ const planSchema = (maxChars: number) =>
           "start=말 순서(초, 앞 줄보다 크게). scene=이 줄에 보여 줄 장면의 시각(초) — 아래 장면 사진 중 이 말과 뜻이 가장 맞는 것. " +
           "바로 앞 줄과 같은 장면·비슷한 장면은 피하고, 같은 장면은 두 번 쓰지 말 것(같은 영상의 다른 순간은 괜찮음). 첫 줄(후킹)과 '해결되는 순간' 줄에는 제품이 가장 잘 보이는 장면.",
       ),
-    caption: z.string().describe("인스타그램 캡션(한국어). 첫 줄 후킹 1줄(이모지 1개) + 빈 줄 + 본문 한 문단 + 빈 줄 + CTA 그대로. 해시태그 금지"),
+    caption: z.string().describe("인스타그램 캡션(한국어). 첫 줄 후킹 1줄(이모지 1개) + 빈 줄 + 본문 한 문단 + 빈 줄 + CTA 그대로. 해시태그·[광고]·쿠팡 파트너스 고지 문구 금지(앱이 맨 끝에 붙임)"),
   });
 
 
@@ -68,7 +69,7 @@ export async function makeVideoPlan(p: {
         ],
         d,
       ),
-      caption: `이거 하나로 살림 끝났어요 ✨\n\n${cta}`,
+      caption: tidyCaption("이거 하나로 살림 끝났어요 ✨", cta),
       cta,
     };
   }
@@ -106,7 +107,7 @@ export async function makeVideoPlan(p: {
   if (!out) throw new Error("대본을 만들지 못했어요.");
   // 원본을 40자 넘게 그대로 옮겼으면 한 번 다시 쓴다 (타임투와 같은 기준)
   if (!p.retry && copiedRun(out.lines.map((l) => l.text).join(" "), p.caption)) return makeVideoPlan({ ...p, retry: true });
-  return { hook: out.hook.slice(0, 2), lines: withEnds(out.lines.slice(0, 30), d), caption: out.caption, cta };
+  return { hook: out.hook.slice(0, 2), lines: withEnds(out.lines.slice(0, 30), d), caption: tidyCaption(out.caption, cta), cta };
 }
 
 export async function speakLines(texts: string[], voice: VoiceId): Promise<string[]> {

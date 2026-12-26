@@ -30,7 +30,6 @@ import {
   saveActiveVideoTemplate,
   saveAd,
   saveWatermark,
-  withAdCaption,
   type AdStyle,
   type VideoTemplate,
 } from "@/lib/video/style";
@@ -79,8 +78,8 @@ const SEARCH: { key: string; label: string; langs: ("ko" | "zh" | "en")[]; url: 
   { key: "douyin", label: "도우인", langs: ["zh"], url: (q) => `https://www.douyin.com/search/${encodeURIComponent(q)}?type=video` },
 ];
 const OPT_KEY = "video.options.v2"; // v2: 기본 댓글 키워드 '나도'
-type Options = { keyword: string; voice: string; narration: boolean; ad: boolean; autoPick: boolean; captionAd: boolean; clean: boolean; speed: number; style: EditStyleId; vspeed: number; speedV?: number };
-const DEFAULT_OPT: Options = { keyword: "나도", voice: "coral", narration: true, ad: true, autoPick: true, captionAd: true, clean: true, speed: DEFAULT_SPEED, style: "basic", vspeed: DEFAULT_VSPEED, speedV: 2 };
+type Options = { keyword: string; voice: string; narration: boolean; ad: boolean; autoPick: boolean; clean: boolean; speed: number; style: EditStyleId; vspeed: number; speedV?: number };
+const DEFAULT_OPT: Options = { keyword: "나도", voice: "coral", narration: true, ad: true, autoPick: true, clean: true, speed: DEFAULT_SPEED, style: "basic", vspeed: DEFAULT_VSPEED, speedV: 2 };
 /** 자동으로 고르는 소스 수 */
 const AUTO_PICK = 4; // 소스 3~4개면 영상 하나 충분 (캡컷 자동컷 경험)
 /** 박힌 글자가 이보다 많으면(화면 넓이×시간 비율) '글자 많은 영상'으로 보고 뒤로 보낸다 */
@@ -370,9 +369,8 @@ export default function VideoApp() {
           slots: boxes.filter((b) => b.kind === "subtitle").map((b) => ({ start: b.start, end: b.end, y: b.y + b.h / 2 })),
         });
         // 서버가 컷 맞춤 심사로 정렬해 왔으면 그 순서, 아니면(데모) 여기서 미리 컷을 짜 보고 정렬
-        let ranked = res.plans.every((x) => x.quality?.score !== undefined) ? res.plans : rankPlans(res.plans, duration, personas);
+        const ranked = res.plans.every((x) => x.quality?.score !== undefined) ? res.plans : rankPlans(res.plans, duration, personas);
         // 캡션 첫 줄 광고 문구 (설정에서 끌 수 있음, 기본 켬)
-        if (opt.captionAd) ranked = ranked.map((x) => ({ ...x, caption: withAdCaption(x.caption) }));
         plan = ranked[0];
         setAlts(ranked);
         prog.set("script", "done");
@@ -910,9 +908,6 @@ export default function VideoApp() {
           )}
         </label>
         {!ad.on && <p className="notice small" style={{ margin: 0 }}>⚠️ {AD_OFF_NOTICE}</p>}
-        <label className="vd-check">
-          <input type="checkbox" checked={opt.captionAd !== false} onChange={(e) => setO({ captionAd: e.target.checked })} /> 캡션 첫 줄에 광고 문구 넣기 ([광고] 쿠팡 파트너스 활동으로…)
-        </label>
         <label className="vd-check">
           <input type="checkbox" checked={opt.autoPick !== false} onChange={(e) => setO({ autoPick: e.target.checked })} /> 소스 자동으로 골라 끝까지 만들기 (끄면 받은 뒤 직접 고르기)
         </label>
