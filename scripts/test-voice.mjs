@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { GAP, ctaPlayedFull, innerSilences, layout, polish, stretch, tighten, voicedChunks, forSpeech } from "../lib/video/voice.ts";
 import { breakKorean } from "../lib/video/kbreak.ts";
-import { planCuts, repeatedCuts } from "../lib/video/shots.ts";
+import { planCuts, repeatedCuts, sceneWindows } from "../lib/video/shots.ts";
 
 const RATE = 24000;
 /** 가짜 말소리: [소리 초, 쉼 초, 소리 초, ...] — 소리는 음성처럼 떨리는 220Hz */
@@ -92,6 +92,22 @@ test("컷: 자막 수 = 컷 수, 같은 장면 반복 없음, 앞 컷과 이어�
   for (let i = 1; i < cuts.length; i++) assert.ok(Math.abs(cuts[i].from - (cuts[i - 1].from + cuts[i - 1].dur)) >= 0.5, `이어짐 ${i}`);
 });
 
+test("컷: AI 가 고른 제품 장면 근처에서만 고른다 — 소스 끝 다른 제품 화면으로 안 밀려남 (12/27 초록 띠 CTA)", () => {
+  const scenes = [2, 4, 6, 8, 10, 12];
+  const durs = [1.8, 1.8, 1.8, 1.8, 1.8, 1.8, 2.5];
+  const starts = durs.reduce((a, d, i) => [...a, i ? a[i - 1] + durs[i - 1] : 0], []);
+  const allowed = sceneWindows(scenes, 30, 1, 3);
+  const cuts = planCuts([...scenes, scenes[0]], durs, starts, 30, { allowed, reuseLast: true });
+  assert.equal(cuts.length, durs.length);
+  for (const c of cuts) assert.ok(c.from + c.dur <= 15.1, `제품 구간 밖 ${c.from}`);
+  // 마지막(댓글 안내) 컷은 후킹 장면(제품이 가장 잘 보이는 곳) 다시 쓰기 허용
+  assert.ok(Math.abs(cuts[cuts.length - 1].from - 2) < 0.6, `CTA ${cuts[cuts.length - 1].from}`);
+  // 넉넉하면 반복 없음
+  const sc2 = [2, 5, 8, 11, 14, 17];
+  const c2 = planCuts([...sc2, sc2[0]], durs, starts, 30, { allowed: sceneWindows(sc2, 30, 1, 3), reuseLast: true });
+  assert.equal(repeatedCuts(c2), 0);
+  for (const c of c2) assert.ok(c.from + c.dur <= 20.1);
+});
 
 test("댓글 안내 끝까지 — 마지막 목소리가 예정된 끝까지 와야 통과 (끝에 무음만 있으면 통과하던 문제)", () => {
   // 운영 굳은 영상: 목소리 21.76초에 끊기고 영상은 24.6초 (전체 예정 24.2초)

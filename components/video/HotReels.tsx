@@ -96,7 +96,8 @@ export default function HotReels() {
     const days = PERIODS.find((p) => p.key === period)!.days;
     const from = days ? now - days * 86_400_000 : 0;
     return Object.values(data.reels).filter(
-      (r) => r.thumb && (account === "all" || r.account === account) && (!days || (r.takenAt && r.takenAt * 1000 >= from)),
+      // 영상을 받을 수 없는 릴스(음악 들어간 릴스 등 — 수집할 때 확인)는 눌러도 실패하니 빼고 보여 준다
+      (r) => r.thumb && r.playable !== false && (account === "all" || r.account === account) && (!days || (r.takenAt && r.takenAt * 1000 >= from)),
     );
   }, [data, period, account, now]);
 

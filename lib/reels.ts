@@ -11,6 +11,9 @@ export type HotReel = {
   thumb: boolean;
   /** 수집할 때 받아 둔 영상 파일 주소 (인스타 CDN, 며칠 뒤 만료) */
   videoUrl?: string;
+  /** 수집할 때 영상 파일을 받을 수 있는지 확인한 결과 (false = 음악 릴스 등 받을 수 없음 → 인기 영상에서 뺌) */
+  playable?: boolean;
+  checkedAt?: number;
   /** [시각(ms), 조회수] 기록 — 하루 늘어난 조회수 계산용 */
   hist?: [number, number][];
   /** 타임투 순위판이 계산한 하루 늘어난 조회수 */

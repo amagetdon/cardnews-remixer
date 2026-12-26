@@ -8,12 +8,21 @@
  */
 export type Cut = { at: number; from: number; dur: number };
 
+/**
+ * allowed: 쓸 수 있는 소스 구간들 (AI 가 고른 '그 제품' 장면 근처). 주면 이 안에서만 컷을 고른다 —
+ *   빈 곳을 찾느라 소스 끝의 다른 제품·다른 장면으로 밀려나지 않게. 이 안에 빈 곳이 없으면
+ *   (같은 장면 반복이 될지라도) 이 안에서 가장 덜 겹치는 곳을 쓰고, 밖으로는 나가지 않는다.
+ * reuseLast: 마지막 컷(댓글 안내)은 빈 곳이 없으면 원하는 장면(후킹 = 제품이 가장 잘 보이는 곳)을 그대로 다시 쓴다.
+ */
 export function planCuts(
   wants: number[],
   durs: number[],
   starts: number[],
   srcDur: number,
+  opts: { allowed?: [number, number][]; reuseLast?: boolean } = {},
 ): Cut[] {
+  const allowed = (opts.allowed ?? []).map(([a, b]) => [Math.max(0, a), Math.min(srcDur, b)] as [number, number]).filter(([a, b]) => b - a > 0.2);
+  const inside = (f: number, d: number) => !allowed.length || allowed.some(([a, b]) => f >= a - 0.05 && f + Math.min(d, b - a) <= b + 0.05);
   const used: [number, number][] = [];
   const overlap = (a: number, b: number) => used.reduce((m, [s, e]) => m + Math.max(0, Math.min(b, e) - Math.max(a, s)), 0);
   const out: Cut[] = [];
@@ -28,9 +37,23 @@ export function planCuts(
     for (let r = 0; r <= srcDur && best < 0; r += 0.1) {
       for (const f of [want + r, want - r]) {
         if (f < 0 || f > maxFrom(d)) continue;
-        if (overlap(f, f + d) > 0.05 || contiguous(f)) continue;
+        if (overlap(f, f + d) > 0.05 || contiguous(f) || !inside(f, d)) continue;
         best = f;
         break;
+      }
+    }
+    if (best < 0 && opts.reuseLast && i === durs.length - 1) best = want;
+    if (best < 0 && allowed.length) {
+      // 제품 장면 안에 빈 곳이 없음 — 밖(다른 제품)으로 나가지 말고 안에서 가장 덜 겹치고 앞 컷과 먼 자리
+      let score = Infinity;
+      for (let f = 0; f <= maxFrom(d); f += 0.1) {
+        if (!inside(f, d)) continue;
+        const far = prev ? Math.abs(f - prev.from) : srcDur;
+        const sc = overlap(f, f + d) * 3 - Math.min(far, 3) + (contiguous(f) ? 5 : 0);
+        if (sc < score) {
+          score = sc;
+          best = f;
+        }
       }
     }
     if (best < 0) {
@@ -52,14 +75,30 @@ export function planCuts(
   return out;
 }
 
-/** 검사용 — 컷끼리 같은 구간을 다시 쓴 횟수 (0.3초 넘게 겹친 쌍) */
-export function repeatedCuts(cuts: Cut[]): number {
+/** 검사용 — 컷끼리 같은 구간을 다시 쓴 횟수 (0.3초 넘게 겹친 쌍). ctaHero: 마지막(댓글 안내) 컷이 후킹 장면을 다시 쓰는 건 일부러라 빼고 센다 */
+export function repeatedCuts(cuts: Cut[], ctaHero = true): number {
   let n = 0;
-  for (let i = 0; i < cuts.length; i++)
-    for (let j = i + 1; j < cuts.length; j++) {
+  const m = ctaHero ? cuts.length - 1 : cuts.length;
+  for (let i = 0; i < m; i++)
+    for (let j = i + 1; j < m; j++) {
       const a = cuts[i];
       const b = cuts[j];
       if (Math.min(a.from + a.dur, b.from + b.dur) - Math.max(a.from, b.from) > 0.3) n++;
     }
   return n;
+}
+
+/** AI 가 고른 장면 시각들 → 쓸 수 있는 구간 (장면 앞 1초 ~ 뒤 3초, 겹치면 합침) */
+export function sceneWindows(scenes: number[], srcDur: number, before = 1, after = 3): [number, number][] {
+  const ws = scenes
+    .filter((s) => Number.isFinite(s))
+    .map((s) => [Math.max(0, s - before), Math.min(srcDur, s + after)] as [number, number])
+    .sort((a, b) => a[0] - b[0]);
+  const out: [number, number][] = [];
+  for (const w of ws) {
+    const last = out[out.length - 1];
+    if (last && w[0] <= last[1]) last[1] = Math.max(last[1], w[1]);
+    else out.push([...w]);
+  }
+  return out;
 }
