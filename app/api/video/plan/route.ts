@@ -44,10 +44,14 @@ export async function POST(req: Request) {
       startedAt,
     };
     const plans = await withApiKey(key, async () => {
-      const done = (await Promise.allSettled(personas.map((x) => writeVersion(x, { ...input, cta: x.cta.trim() || ctaText(base.keyword) }))))
+      const settled = await Promise.allSettled(personas.map((x) => writeVersion(x, { ...input, cta: x.cta.trim() || ctaText(base.keyword) })));
+      const done = settled
         .flatMap((r) => (r.status === "fulfilled" ? [r.value] : []))
         .filter((p) => p.lines.length > 0); // 빈 대본은 고를 수 없게 아예 뺀다
-      if (!done.length) throw new Error("대본을 만들지 못했어요.");
+      const failed = settled.flatMap((r) => (r.status === "rejected" ? [r.reason] : []));
+      if (failed.length) console.error("[video/plan] 실패한 페르소나", failed.length, failed[0]);
+      // 전부 실패하면 첫 실패 이유 그대로 (1분당 한도·키 문제 등을 이용자에게 정확히 알려 주게)
+      if (!done.length) throw failed[0] ?? new Error("대본을 만들지 못했어요.");
       return judgeVersions(done, { ...input, cta: ctaText(base.keyword) }, personas);
     });
     return NextResponse.json({ plans });

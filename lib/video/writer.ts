@@ -11,9 +11,9 @@
 import { zodTextFormat } from "openai/helpers/zod";
 import type { ResponseInputContent } from "openai/resources/responses/responses";
 import { z } from "zod";
-import { TEXT_MODEL, isMockMode, openai } from "@/lib/openai";
+import { TEXT_MODEL, isMockMode, isQuotaError, openai } from "@/lib/openai";
 import { PERSONA_COMMON, type Persona } from "./persona";
-import { PLAN_BUDGET, badness, callTimeout, chars, checkScript, splitLongLines, targetRange, tidyCaption, tidyLine } from "./quality";
+import { PLAN_BUDGET, badness, callTimeout, lineLimit, repeatedLines, retryDelay, chars, checkScript, splitLongLines, targetRange, tidyCaption, tidyLine } from "./quality";
 import { type Line, type VideoPlan } from "./shared";
 
 type Frame = { t: number; dataUrl: string };
@@ -33,6 +33,37 @@ async function parse<T>(req: Parameters<ReturnType<typeof openai>["responses"]["
       return ((await client.responses.parse({ ...req, model: MODEL_FALLBACK })) as { output_parsed: T | null }).output_parsed;
     throw e;
   }
+}
+
+/**
+ * 대본 쓰기용 — 정해진 시각(deadline)까지, 잠깐 막힌 오류(1분당 한도·서버 오류·연결 끊김)는 기다렸다 최대 2번 더.
+ * 6개 페르소나를 동시에 보내면 1분당 한도에 걸리기 쉬워서, 재시도 없이 보내면 전부 실패할 수 있다.
+ */
+async function parseWithin<T>(req: Parameters<typeof parse>[0], deadline: number): Promise<T | null> {
+  let last: unknown = null;
+  for (let attempt = 0; ; attempt++) {
+    const left = deadline - Date.now();
+    if (left < PLAN_BUDGET.minCall) throw last ?? new Error("대본 쓸 시간이 모자라요.");
+    try {
+      return await parse<T>(req, Math.min(PLAN_BUDGET.perCall, left), 0);
+    } catch (e) {
+      const err = e as { status?: number; headers?: { get?: (k: string) => string | null } | Record<string, string> };
+      const h = err.headers;
+      const ra = Number(typeof (h as { get?: unknown })?.get === "function" ? (h as { get: (k: string) => string | null }).get("retry-after") : (h as Record<string, string> | undefined)?.["retry-after"]);
+      const wait = retryDelay({ status: err.status, quota: isQuotaError(e), retryAfterSec: ra }, attempt);
+      if (wait === null || attempt >= 2 || Date.now() + wait + PLAN_BUDGET.minCall > deadline) throw e;
+      console.warn(`[video/plan] 재시도 ${attempt + 1} (${err.status ?? "연결"}) ${wait}ms 뒤`);
+      last = e;
+      await new Promise((r) => setTimeout(r, wait));
+    }
+  }
+}
+
+/** 대본 한 버전 출력 한도 (생각 + JSON) */
+export const WRITE_MAX_TOKENS = 16000;
+/** OpenAI 가 돌려준 오류(키·한도·서버) — 출력이 잘린 것과 구분 */
+function isApiError(e: unknown): boolean {
+  return typeof (e as { status?: unknown })?.status === "number";
 }
 
 const versionSchema = (maxChars: number) =>
@@ -134,40 +165,47 @@ export async function writeVersion(x: Persona, i: WriteInput): Promise<VideoPlan
     };
     return { ...p, quality: { issues: check(p).map((q) => q.msg) } };
   }
-  const req = (extra: ResponseInputContent[] = []) => ({
+  // 장면이 많은 긴 영상(살림템 모음 등)은 생각이 길어져 출력 한도(8000)에 닿으면 JSON 이 잘려 실패했다 → 한도를 넉넉히,
+  // 그래도 잘리거나 비면 생각을 짧게(low) 해서 한 번 더
+  const req = (extra: ResponseInputContent[] = [], effort: "medium" | "low" = "medium") => ({
     model: TEXT_MODEL,
     instructions: instructions(x, range, i.maxChars, i.direction),
     input: [{ role: "user" as const, content: [...frameContent(i, "이 영상으로 대본을 써 주세요."), ...extra] }],
     text: { format: zodTextFormat(versionSchema(i.maxChars), "script_version") },
-    reasoning: { effort: "medium" as const },
-    max_output_tokens: 8000,
+    reasoning: { effort },
+    max_output_tokens: WRITE_MAX_TOKENS,
     store: false,
   });
-  const t0 = callTimeout(startedAt, Date.now());
-  if (!t0) throw new Error("대본 쓸 시간이 모자라요.");
-  const first = await parse<Version>(req(), t0, 0);
+  const deadline = startedAt + PLAN_BUDGET.total - PLAN_BUDGET.judge;
+  const write = async (extra: ResponseInputContent[] = []): Promise<Version | null> => {
+    const v = await parseWithin<Version>(req(extra), deadline).catch((e) => {
+      if (isApiError(e)) throw e; // 키·한도 문제는 그대로 알림
+      console.warn(`[video/plan] ${x.name} 출력 실패 → 짧게 생각해서 다시`, e);
+      return null;
+    });
+    if (v && v.lines?.length) return v;
+    return (await parseWithin<Version>(req(extra, "low"), deadline).catch((e) => (isApiError(e) ? Promise.reject(e) : null))) ?? v;
+  };
+  const first = await write();
   if (!first) throw new Error("대본을 만들지 못했어요.");
   let plan = toPlan(first, x, i);
   let issues = check(plan);
   let rewrote = false;
   const lc = lineCount(range, i.maxChars);
-  // 걸리면 이유를 붙여 다시 — 길이 문제는 한 번 더 (모델이 짧게 쓰는 경향)
   // 걸리면 이유를 붙여 다시 — 비었거나 길이·줄 길이 문제는 한 번 더 (시간 예산이 남을 때만)
   for (let round = 0; round < 2 && issues.length && (round === 0 || issues.some((q) => ["empty", "short", "long", "linelen"].includes(q.code))); round++) {
     const tl = callTimeout(startedAt, Date.now());
     if (!tl) break;
     const n = chars(plan.lines.map((l) => l.text).join(""));
-    const again = await parse<Version>(
-      req([
+    const again = await write(
+      [
         {
           type: "input_text",
           text:
             `앞서 쓴 대본(${n}자, ${plan.lines.length}줄):\n${plan.lines.map((l) => l.text).join("\n")}\n\n이 대본은 검사에서 걸렸어요:\n${issues.map((q) => `- ${q.msg}`).join("\n")}\n\n` +
             `문제를 모두 고쳐서 처음부터 다시 쓰세요. 잘된 줄은 살려도 됩니다. 반드시 ${range.min}~${range.max}자, ${lc.min}~${lc.max}줄.`,
         },
-      ]),
-      tl,
-      0,
+      ],
     ).catch(() => null);
     if (!again) break;
     const p2 = toPlan(again, x, i);
@@ -250,7 +288,9 @@ export async function judgeVersions(plans: VideoPlan[], i: WriteInput, personas:
       if (!v) return l;
       const scene = Number.isFinite(v.scene) ? Math.max(0, Math.min(i.duration - 0.3, v.scene)) : l.scene;
       const fix = tidyLine(v.rewrite || "");
-      if (v.fit === "none" && k > 0 && fix && adjusted.length < 3 && chars(fix) <= i.maxChars * 2) {
+      // 고친 줄이 다른 줄과 같은 말이 되거나 한 줄 한도를 넘으면 안 고친다
+      const dup = p.lines.some((o, j) => j !== k && repeatedLines([o.text, fix]).length > 0);
+      if (v.fit === "none" && k > 0 && fix && adjusted.length < 3 && chars(fix) <= lineLimit(i.maxChars) && !dup) {
         adjusted.push(k + 1);
         return { ...l, text: fix, scene };
       }

@@ -11,6 +11,14 @@
 export const SILENCE = { ratio: 0.03, minSilence: 0.14, pad: 0.03, win: 0.01 };
 /** 줄 사이 틈, 줄 안 조각 사이 틈, 끝 여유 */
 export const GAP = { line: 0.06, inner: 0.03, ctaTail: 0.4 };
+
+/**
+ * 댓글 안내가 끝까지 나왔는지 — 마지막 목소리가 예정된 끝(전체 길이 − 끝 여유)까지 이어졌는지로 본다.
+ * (영상 끝에 무음이 조금 있는지만 보면, 녹화가 멈춰 댓글 안내가 통째로 빠져도 통과해 버린다)
+ */
+export function ctaPlayedFull(lastVoiceEnd: number, total: number, tail = GAP.ctaTail): boolean {
+  return lastVoiceEnd >= total - tail - 0.25;
+}
 export const DEFAULT_SPEED = 1.4;
 /** 소스 영상 빠르기 (소리 없는 화면만 빨라진다) */
 export const DEFAULT_VSPEED = 1.2;

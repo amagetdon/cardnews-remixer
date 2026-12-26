@@ -5,13 +5,13 @@ import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { DIRTY_ATTR } from "@/components/SiteNav";
 import { analyzeVideo, loadVideo, postJson, textCoverage, type Box, type Overlay } from "@/lib/shortform/client";
-import { checkSilence, decodeClips, grabFrames, renderEdited, renderVideo } from "@/lib/video/render";
+import { STALL_SEC, checkSilence, decodeClips, grabFrames, renderEdited, renderVideo } from "@/lib/video/render";
 import type { SceneReview } from "@/lib/video/writer";
 import { concatVideos, sourceThumb } from "@/lib/video/concat";
 import { canClean, cleanVideo } from "@/lib/video/clean";
 import { breakKorean } from "@/lib/video/kbreak";
 import { planCuts, repeatedCuts, type Cut } from "@/lib/video/shots";
-import { DEFAULT_SPEED, DEFAULT_VSPEED, VSPEEDS, forSpeech, layout, polish } from "@/lib/video/voice";
+import { DEFAULT_SPEED, DEFAULT_VSPEED, VSPEEDS, ctaPlayedFull, forSpeech, layout, polish } from "@/lib/video/voice";
 import { editStyle, loadRefRhythm, rhythmMaxChars, rhythmPrompt, type EditStyleId } from "@/lib/video/prefs";
 import { CoverMaker, RefPick, StylePick, VoicePick } from "@/components/video/VideoExtras";
 import { allPersonas, lengthRange, loadPicked, savePicked, type Persona } from "@/lib/video/persona";
@@ -118,7 +118,7 @@ type Made = {
   url: string;
   ext: string;
   /** 굽고 나서 자동 검사 — 말 사이 0.3초 넘는 빈 곳, 길이, 댓글 안내가 끝까지 읽혔는지 */
-  check?: { gaps: number; length: number; ctaFull: boolean; cuts: number; subs: number; repeats: number } | null;
+  check?: { gaps: number; length: number; ctaFull: boolean; cuts: number; subs: number; repeats: number; stalled?: boolean } | null;
   /** 굽고 나서 AI 장면 점수 — 평균(1~5), 낮은 장면 수, 바꾼 장면 수 */
   review?: { avg: number; low: number; swapped: number } | null;
   frames?: { t: number; dataUrl: string }[];
@@ -440,7 +440,8 @@ export default function VideoApp() {
         let ck: Made["check"] = null;
         if (narration && edit && cuts) {
           const c = await checkSilence(r.blob);
-          if (c) ck = { gaps: c.gaps.length, length: c.length, ctaFull: c.length - c.lastVoiceEnd >= 0.2, cuts: cuts.length, subs: narration.lines.length, repeats: repeatedCuts(cuts) };
+          const stall = "stall" in r ? Number(r.stall) || 0 : 0;
+          if (c) ck = { gaps: c.gaps.length, length: c.length, ctaFull: ctaPlayedFull(c.lastVoiceEnd, edit.total), cuts: cuts.length, subs: narration.lines.length, repeats: repeatedCuts(cuts), stalled: stall > STALL_SEC };
         }
         return { ...r, check: ck };
       };
@@ -471,6 +472,22 @@ export default function VideoApp() {
         } catch (e) {
           console.warn("[review]", e);
         }
+      }
+      // 화면이 멈췄거나(탭 전환·화면 꺼짐) 댓글 안내가 잘렸으면 한 번 더 굽는다 — 탭이 보일 때까지 기다렸다가
+      if (narration && edit && baked.check && (baked.check.stalled || !baked.check.ctaFull)) {
+        prog.set("render", "run");
+        prog.tick("render", 0, "완성본 화면이 멈춰서 다시 굽는 중 — 이 탭을 띄워 둔 채 기다려 주세요");
+        if (document.hidden)
+          await new Promise<void>((r) => {
+            const done = () => {
+              document.removeEventListener("visibilitychange", f);
+              r();
+            };
+            const f = () => !document.hidden && done();
+            document.addEventListener("visibilitychange", f);
+            setTimeout(done, 60_000); // 1분 안에 안 돌아오면 그냥 (워커 타이머라 뒤 탭에서도 대부분 괜찮음)
+          });
+        baked = await bake(edit.cuts);
       }
       const { blob, ext, check } = baked;
       if (check) console.info("[check]", check, review);
@@ -1202,7 +1219,7 @@ export default function VideoApp() {
           )}
           {made.check && (
             <p className="muted small" style={{ margin: "0 0 12px" }}>
-              자동 검사: 말 사이 빈 곳 {made.check.gaps === 0 ? "없음 ✓" : `${made.check.gaps}곳 ⚠️`} · 길이 {made.check.length.toFixed(1)}초 · 댓글 안내 {made.check.ctaFull ? "끝까지 ✓" : "잘림 ⚠️"} · 컷 {made.check.cuts}개 = 자막 {made.check.subs}줄{made.check.repeats ? ` · 겹친 장면 ${made.check.repeats}` : " · 같은 장면 반복 없음"}
+              자동 검사: 말 사이 빈 곳 {made.check.gaps === 0 ? "없음 ✓" : `${made.check.gaps}곳 ⚠️`} · 길이 {made.check.length.toFixed(1)}초 · 댓글 안내 {made.check.ctaFull ? "끝까지 ✓" : "잘림 ⚠️"}{made.check.stalled ? " · 화면 멈춤 ⚠️ (이 탭을 띄워 둔 채 다시 만들어 주세요)" : ""} · 컷 {made.check.cuts}개 = 자막 {made.check.subs}줄{made.check.repeats ? ` · 겹친 장면 ${made.check.repeats}` : " · 같은 장면 반복 없음"}
               {made.review ? ` · 장면 점수 ${made.review.avg}/5${made.review.swapped ? ` (낮은 장면 ${made.review.swapped}개 바꿈)` : ""}` : ""}
             </p>
           )}

@@ -1,7 +1,7 @@
 // 대본 품질 규칙 테스트 — node scripts/test-script.mjs
 import assert from "node:assert/strict";
 import { BUILTIN_PERSONAS, lengthRange, copiedRun } from "../lib/video/persona.ts";
-import { PLAN_BUDGET, badness, callTimeout, checkScript, chars, lineLimit, paceBudget, repeatedLines, splitLongLines, targetRange, tidyCaption, tidyLine } from "../lib/video/quality.ts";
+import { PLAN_BUDGET, badness, callTimeout, retryDelay, checkScript, chars, lineLimit, paceBudget, repeatedLines, splitLongLines, targetRange, tidyCaption, tidyLine } from "../lib/video/quality.ts";
 import { DISCLOSURE } from "../lib/caption.ts";
 
 let n = 0;
@@ -113,6 +113,36 @@ test("기본 페르소나 예시 대본은 한 줄 길이·되풀이 검사도 �
     const q = checkScript(lines, { persona: p, source: "", cta: CTA, range: lengthRange(p.length), maxChars: 16 }).filter((x) => x.code === "linelen" || x.code === "repeat");
     assert.deepEqual(q, [], p.name + " " + JSON.stringify(q));
   }
+});
+
+
+test("운영 재검증 ① 1분당 한도·서버 오류·연결 끊김만 기다렸다 다시, 잔액·키 문제는 바로 알림", () => {
+  assert.equal(retryDelay({ status: 429 }, 0), 2000);
+  assert.equal(retryDelay({ status: 429, retryAfterSec: 3 }, 0), 3000);
+  assert.equal(retryDelay({ status: 429, retryAfterSec: 120 }, 0), 15000, "최대 15초");
+  assert.equal(retryDelay({ status: 500 }, 1), 4000);
+  assert.equal(retryDelay({}, 0), 2000, "연결 끊김");
+  assert.equal(retryDelay({ status: 429, quota: true }, 0), null, "잔액 부족은 기다려도 소용없음");
+  assert.equal(retryDelay({ status: 401 }, 0), null);
+  assert.equal(retryDelay({ status: 400 }, 0), null);
+});
+
+test("운영 재검증 ② 긴 영상에서 출력이 잘리지 않게 — 한도 16000, 잘리면 짧게 생각해서 다시, 전부 실패면 첫 이유 그대로", async () => {
+  const fs = await import("node:fs");
+  const w = fs.readFileSync(new URL("../lib/video/writer.ts", import.meta.url), "utf8");
+  assert.ok(/WRITE_MAX_TOKENS = 16000/.test(w));
+  assert.ok(/max_output_tokens: WRITE_MAX_TOKENS/.test(w));
+  assert.ok(/req\(extra, "low"\)/.test(w), "low 로 한 번 더");
+  const r = fs.readFileSync(new URL("../app/api/video/plan/route.ts", import.meta.url), "utf8");
+  assert.ok(/throw failed\[0\]/.test(r), "전부 실패하면 첫 실패 이유");
+});
+
+test("운영 재검증 ③ 되풀이 — 운영에서 놓친 겹침(55%)도 걸리고, 심사가 고친 줄이 되풀이를 만들지 않음", async () => {
+  assert.deepEqual(repeatedLines(["손잡이를 이렇게 쥐고서", "멀리 있는 풍경도 겨눠 보고", "멀리 있는 풍경도 보이네요"]), [[2, 3]]);
+  assert.deepEqual(repeatedLines(["손에 들고 다니다가", "화면으로 풍경을 살펴보니까", "이렇게 손에 들고 다녀요"]), [[1, 3]]);
+  assert.deepEqual(repeatedLines(["폰에 끼우는 렌즈를", "카메라 쪽에 맞춰", "손으로 돌려 끼워요", "그립도 함께 잡고"]), []);
+  const w = (await import("node:fs")).readFileSync(new URL("../lib/video/writer.ts", import.meta.url), "utf8");
+  assert.ok(/repeatedLines\(\[o\.text, fix\]\)/.test(w) && /!dup\)/.test(w), "심사 고침 줄 되풀이 막기");
 });
 
 console.log(`\n${n}개 통과`);
