@@ -261,6 +261,56 @@ export function classifyAll(reels) {
   log(`  카테고리: ${Object.entries(tally).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(", ")}`);
 }
 
+const PLAY_CHECK = Number(process.env.REELS_PLAY_CHECK || 400); // 한 번 실행에 확인할 최대 개수 (댓글 많은 것부터)
+const RECHECK_MS = 3 * 86_400_000; // 못 받는다고 나온 건 3일 뒤 다시 확인
+const urlFresh = (u) => {
+  try {
+    const oe = new URL(u).searchParams.get("oe");
+    return !!oe && parseInt(oe, 16) * 1000 > Date.now() + 24 * 3600_000;
+  } catch {
+    return false;
+  }
+};
+export async function checkPlayable(reels, extract) {
+  if (!extract) {
+    try {
+      await import("../ts-resolve.mjs");
+      extract = (await import("../../lib/instagram.ts")).extractReel;
+    } catch (e) {
+      log(`⚠ 영상 받기 확인 도구를 못 불러와서 건너뜀: ${String(e.message).slice(0, 120)}`);
+      return;
+    }
+  }
+  const todo = Object.values(reels)
+    .filter((x) => !(x.videoUrl && urlFresh(x.videoUrl)) && !(x.playable === false && Date.now() - (x.checkedAt || 0) < RECHECK_MS))
+    .sort((a, b) => (b.comments || 0) - (a.comments || 0))
+    .slice(0, PLAY_CHECK);
+  let ok = 0, no = 0, streak = 0;
+  const silence = console.warn;
+  console.warn = () => {}; // extractReel 이 단계별 실패를 경고로 찍는 것 숨김
+  try {
+    for (let i = 0; i < todo.length; i += 3) {
+      const part = todo.slice(i, i + 3);
+      const res = await Promise.all(part.map((x) => extract(`https://www.instagram.com/reel/${x.code}/`).then((r) => r, () => null)));
+      part.forEach((x, k) => {
+        const r = res[k];
+        if (r?.videoUrl) Object.assign(x, { videoUrl: r.videoUrl, playable: true, checkedAt: Date.now() }), ok++, (streak = 0);
+        else Object.assign(x, { playable: false, checkedAt: Date.now() }), no++, streak++;
+      });
+      // 연달아 계속 실패하면 인스타가 잠깐 막은 것 — 방금 실패 표시는 되돌리고 그만 (내일 다시)
+      if (streak >= 15) {
+        for (const x of todo.slice(Math.max(0, i + 3 - streak), i + 3)) if (x.playable === false) (delete x.playable, delete x.checkedAt, no--);
+        log("  ⚠ 영상 받기 확인이 계속 실패해서 오늘은 여기까지 (인스타가 잠깐 막은 듯)");
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 400));
+    }
+  } finally {
+    console.warn = silence;
+  }
+  log(`  영상 받기 확인 ${ok + no}개: 받을 수 있음 ${ok} · 못 받음(음악 릴스 등) ${no}`);
+}
+
 let fallbackLeft = Number(process.env.REELS_THUMB_FALLBACK || 400); // 한 번 실행에 대체 주소로 받을 최대 개수 (나머지는 다음 날)
 
 async function saveThumb(code, url, sharp) {
@@ -354,6 +404,9 @@ async function main() {
     }
     throw new Error("릴스를 하나도 못 받았어요. 기존 데이터는 그대로 둠.");
   }
+  // 영상을 실제로 받을 수 있는지 미리 확인 (음악 들어간 릴스 등은 인스타가 영상 파일을 안 내줌)
+  //  → 받을 수 있으면 영상 주소를 적어 두고(사이트는 이 주소로 바로 받음), 못 받으면 playable:false 로 표시해 인기 영상에서 뺀다
+  await checkPlayable(reels);
   // 오래된 것 정리 (takenAt 은 초 단위)
   const cutoff = Date.now() / 1000 - KEEP_DAYS * 86400;
   for (const [c, x] of Object.entries(reels)) if (x.takenAt && x.takenAt < cutoff) delete reels[c];

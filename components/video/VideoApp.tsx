@@ -8,9 +8,9 @@ import { analyzeVideo, loadVideo, postJson, textCoverage, type Box, type Overlay
 import { STALL_SEC, checkSilence, decodeClips, grabFrames, renderEdited, renderVideo } from "@/lib/video/render";
 import type { SceneReview } from "@/lib/video/writer";
 import { concatVideos, sourceThumb } from "@/lib/video/concat";
-import { canClean, cleanVideo } from "@/lib/video/clean";
+import { canClean, cleanVideo, type OverlayFinder } from "@/lib/video/clean";
 import { breakKorean } from "@/lib/video/kbreak";
-import { planCuts, repeatedCuts, type Cut } from "@/lib/video/shots";
+import { planCuts, repeatedCuts, sceneWindows, type Cut } from "@/lib/video/shots";
 import { DEFAULT_SPEED, DEFAULT_VSPEED, VSPEEDS, ctaPlayedFull, forSpeech, layout, polish } from "@/lib/video/voice";
 import { editStyle, loadRefRhythm, rhythmMaxChars, rhythmPrompt, type EditStyleId } from "@/lib/video/prefs";
 import { CoverMaker, RefPick, StylePick, VoicePick } from "@/components/video/VideoExtras";
@@ -36,6 +36,8 @@ import {
 import { fits, maxCharsFor, splitTimed } from "@/lib/video/oneline";
 import { loadFonts } from "@/lib/webfonts";
 import ProgressPanel, { useProgress, type ProgressConfig } from "@/components/ProgressPanel";
+/** 원본에 붙인 화살표·이모지·로고 자리 찾기 (서버 AI, 이용자 본인 키) — 실패하면 글자만 지운다 */
+const findOverlays: OverlayFinder = async (frames) => (await postJson<{ frames: Awaited<ReturnType<OverlayFinder>> }>("/api/video/overlays", { frames })).frames;
 
 type StepKey = "fetch" | "look" | "terms" | "search" | "download" | "clean" | "join" | "analyze" | "script" | "voice" | "render" | "finish";
 /** 영상 각색 단계 — 사진 만들기와 같은 '만드는 중' 화면. weight=전체 %에서 몫, expect=보통 걸리는 초(서버 기다리는 단계만 씀) */
@@ -312,7 +314,7 @@ export default function VideoApp() {
             const per = Math.min(cont?.perSec ?? 90, cont?.maxSec ?? 90) + 0.3;
             const cleaned: string[] = [];
             for (let k = 0; k < srcs.length; k++) {
-              const r = await cleanVideo(srcs[k], per, (f, note) => prog.tick("clean", (k + f) / srcs.length, `${note}${srcs.length > 1 ? ` (영상 ${k + 1}/${srcs.length})` : ""}`));
+              const r = await cleanVideo(srcs[k], per, (f, note) => prog.tick("clean", (k + f) / srcs.length, `${note}${srcs.length > 1 ? ` (영상 ${k + 1}/${srcs.length})` : ""}`), { findOverlays });
               cleaned.push(r.src);
               console.info("[clean]", k, `${r.frames}프레임`, `${r.seconds.toFixed(1)}초`);
             }
@@ -334,7 +336,7 @@ export default function VideoApp() {
         }
         if (cleanOne) {
           go("clean");
-          const r = await cleanVideo(src, 90, (f, note) => prog.tick("clean", f, note));
+          const r = await cleanVideo(src, 90, (f, note) => prog.tick("clean", f, note), { findOverlays });
           src = r.src;
           console.info("[clean]", `${r.frames}프레임`, `${r.seconds.toFixed(1)}초`);
           prog.set("clean", "done");
@@ -380,7 +382,7 @@ export default function VideoApp() {
       // 목소리를 끄고 만들면 자막은 읽는 속도에 맞춰 보여 준다
       let lines = opt.narration ? plan.lines : readableLines(plan.lines, duration);
       /** 컷 편집 (목소리를 켰을 때) — 자막 1줄 = 목소리 1조각 = 화면 1컷, 빈 곳 없이 이어 붙임 */
-      let edit: { cuts: { at: number; from: number; dur: number }[]; total: number; ctaAt: number } | null = null;
+      let edit: { cuts: { at: number; from: number; dur: number }[]; total: number; ctaAt: number; allowed?: [number, number][] } | null = null;
       if (opt.narration) {
         go("voice");
         // ① 긴 줄은 먼저 한국어 규칙으로 한 줄씩 나눈다 — 나눈 조각마다 따로 읽고 따로 컷
@@ -414,8 +416,10 @@ export default function VideoApp() {
           const starts = lay.map((x) => x.start);
           const durs = starts.map((st, i) => (starts[i + 1] ?? total) - st);
           // 소스는 영상 빠르기(기본 1.2배)로 재생 — 한 컷이 쓰는 소스 길이 = 화면 길이 × 빠르기
-          const cuts = planCuts([...parts.map((p) => p.scene), parts[0]?.scene ?? 0], durs.map((d) => d * vsp()), starts, duration);
-          edit = { cuts, total, ctaAt };
+          // 쓸 수 있는 구간 = AI 가 줄마다 고른 '그 제품' 장면 근처만 (소스 끝의 다른 제품 화면으로 밀려나지 않게)
+          const allowed = sceneWindows(parts.map((p) => p.scene), duration, 1, 3 * vsp());
+          const cuts = planCuts([...parts.map((p) => p.scene), parts[0]?.scene ?? 0], durs.map((d) => d * vsp()), starts, duration, { allowed, reuseLast: true });
+          edit = { cuts, total, ctaAt, allowed };
           narration = { lines: [...lines, { text: plan.cta, start: ctaAt, end: total }], clips };
         }
         prog.set("voice", "done");
@@ -462,7 +466,9 @@ export default function VideoApp() {
           if (low.length) {
             const wants = edit.cuts.map((c) => c.from);
             for (const x of low) wants[x.n - 1] = x.swap;
-            const cuts = planCuts(wants, edit.cuts.map((c) => c.dur), edit.cuts.map((c) => c.at), duration);
+            // 바꿀 장면(심사가 고른 후보)은 쓸 수 있는 구간에 더해 준다
+            const allowed = edit.allowed ? [...edit.allowed, ...sceneWindows(low.map((x) => x.swap), duration, 1, 3 * vsp())] : undefined;
+            const cuts = planCuts(wants, edit.cuts.map((c) => c.dur), edit.cuts.map((c) => c.at), duration, { allowed, reuseLast: true });
             prog.set("render", "run");
             prog.tick("render", 0, `점수 낮은 장면 ${low.length}개를 바꿔 다시 굽는 중`);
             baked = await bake(cuts);

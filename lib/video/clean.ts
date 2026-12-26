@@ -257,7 +257,10 @@ export type CleanResult = { src: string; frames: number; boxes: number; seconds:
  * 영상 하나에서 박힌 글자·워터마크를 지운 새 영상(소리 없음, 원본 해상도) 만들기.
  * maxSec: 앞에서부터 이만큼만 (이어 붙일 때 쓰는 길이만)
  */
-export async function cleanVideo(src: string, maxSec: number, onProgress: (f: number, note: string) => void): Promise<CleanResult> {
+/** 원본 장면 사진들 → 편집으로 붙인 그래픽 자리 (0~1000 비율). 서버 AI(이용자 본인 키)로 찾는다 */
+export type OverlayFinder = (frames: { t: number; dataUrl: string }[]) => Promise<{ t: number; boxes: { x: number; y: number; w: number; h: number }[] }[]>;
+
+export async function cleanVideo(src: string, maxSec: number, onProgress: (f: number, note: string) => void, opts: { findOverlays?: OverlayFinder } = {}): Promise<CleanResult> {
   const t0 = performance.now();
   if (!modelsP) onProgress(0, "글자 지우기 AI 준비 중 (처음 한 번 30MB 받기)");
   const m = await loadModels((f) => onProgress(f * 0.05, "글자 지우기 AI 준비 중 (처음 한 번 30MB 받기)"));
@@ -283,11 +286,13 @@ export async function cleanVideo(src: string, maxSec: number, onProgress: (f: nu
   const STEP = 0.25;
   const marks: { t: number; boxes: { text: Rect; area: Rect; plate: boolean }[] }[] = [];
   const nS = Math.max(1, Math.ceil(dur / STEP));
+  const thumbs: Thumb[] = []; // 작은 프레임 (컷 나누기·그래픽 따라가기용)
   for (let i = 0; i <= nS; i++) {
     const t = Math.min(dur - 0.02, i * STEP);
     await seekTo(v, Math.max(0, t));
     ctx.drawImage(v, 0, 0, W, H);
     marks.push({ t, boxes: await detectText(m, ctx.getImageData(0, 0, W, H)) });
+    thumbs.push(thumbOf(v));
     onProgress(0.05 + (0.15 * (i + 1)) / (nS + 1), `원본 글자·워터마크 찾는 중 ${Math.round(((i + 1) / (nS + 1)) * 100)}%`);
   }
   // 자리 안정: 앞뒤 0.3초 안에 나온 상자를 모두 합친다 (글자가 깜빡이며 남지 않게)
@@ -308,6 +313,34 @@ export async function cleanVideo(src: string, maxSec: number, onProgress: (f: nu
         return same.length ? same.reduce((a, c) => (c.area.w * c.area.h > a.area.w * a.area.h ? c : a)).area : b.area;
       }),
   }));
+  // 1-2) 글자 말고 편집으로 붙인 그래픽(화살표·이모지·로고) — 컷마다 한 장씩 AI 에게 보여 주고, 찾은 자리를 앞뒤로 따라간다
+  if (opts.findOverlays) {
+    onProgress(0.2, "원본 화살표·이모지·로고 찾는 중");
+    try {
+      const segs = shotSamples(thumbs, 24);
+      const frames: { t: number; dataUrl: string }[] = [];
+      for (const sg of segs) {
+        await seekTo(v, Math.max(0, marks[sg.k].t));
+        frames.push({ t: marks[sg.k].t, dataUrl: await jpegOf(v, 512) });
+      }
+      const found = await opts.findOverlays(frames);
+      let added = 0;
+      for (const f of found) {
+        const sg = segs.find((x) => Math.abs(marks[x.k].t - f.t) < 0.01);
+        if (!sg) continue;
+        for (const b of f.boxes) {
+          // 통통 튀는 화살표까지 덮게 사방 12픽셀(1080 기준) 넉넉히
+          const p = Math.round(W / 90);
+          const r = clampRect({ x: (b.x / 1000) * W - p, y: (b.y / 1000) * H - p, w: (b.w / 1000) * W + p * 2, h: (b.h / 1000) * H + p * 2 }, W, H);
+          for (let j = sg.from; j <= sg.to; j++) stable[j].boxes.push(r);
+          added += sg.to - sg.from + 1;
+        }
+      }
+      console.info(`[clean] 그래픽 ${found.reduce((a, f) => a + f.boxes.length, 0)}개 찾음 → ${added}칸에 지움`);
+    } catch (e) {
+      console.warn("[clean] 그래픽 찾기 실패 — 글자만 지움", e);
+    }
+  }
   // 자리 안정: 앞뒤 0.3초 안에 나온 상자를 모두 합친다 (글자가 깜빡이며 남지 않게)
   const rectsAt = (t: number) => stable.filter((s) => Math.abs(s.t - t) <= 0.3).flatMap((s) => s.boxes);
 
@@ -350,13 +383,42 @@ export async function cleanVideo(src: string, maxSec: number, onProgress: (f: nu
   };
 }
 
-/** 지울 자리들을 한 번에 — 자리들을 감싼 영역만 잘라 MI-GAN 에 넣고, 지운 자리만 되돌려 붙인다 */
+/**
+ * 지울 자리들 — 가까운 자리끼리 묶어서 묶음마다 따로 MI-GAN 에 넣는다.
+ * (한 번에 넓게 넣으면 AI 가 작게 줄여서 채워 흐린 얼룩이 남았다)
+ * 지울 곳은 몇 픽셀 넓히고(글자 테두리·그림자 찌꺼기), 경계는 몇 픽셀에 걸쳐 섞어 이음매가 안 보이게.
+ */
 async function inpaint(m: { ort: Ort; mig: OrtSession }, ctx: OffscreenCanvasRenderingContext2D, rs: Rect[], W: number, H: number) {
-  const PAD = 96; // 주변을 넉넉히 보여 줘야 자연스럽게 채운다
-  const bx0 = Math.max(0, Math.min(...rs.map((r) => r.x)) - PAD);
-  const by0 = Math.max(0, Math.min(...rs.map((r) => r.y)) - PAD);
-  const bx1 = Math.min(W, Math.max(...rs.map((r) => r.x + r.w)) + PAD);
-  const by1 = Math.min(H, Math.max(...rs.map((r) => r.y + r.h)) + PAD);
+  const GROW = 4;
+  const grown = rs.map((r) => clampRect({ x: r.x - GROW, y: r.y - GROW, w: r.w + GROW * 2, h: r.h + GROW * 2 }, W, H));
+  for (const g of groupRects(grown, 64)) await inpaintGroup(m, ctx, g, W, H);
+}
+
+/** 서로 gap 픽셀 안으로 가까운 상자끼리 묶기 */
+function groupRects(rs: Rect[], gap: number): Rect[][] {
+  const near = (a: Rect, b: Rect) => a.x - gap < b.x + b.w && b.x - gap < a.x + a.w && a.y - gap < b.y + b.h && b.y - gap < a.y + a.h;
+  const groups: Rect[][] = [];
+  for (const r of rs) {
+    const hit = groups.filter((g) => g.some((q) => near(q, r)));
+    const merged = [r, ...hit.flat()];
+    for (const h of hit) groups.splice(groups.indexOf(h), 1);
+    groups.push(merged);
+  }
+  return groups;
+}
+
+async function inpaintGroup(m: { ort: Ort; mig: OrtSession }, ctx: OffscreenCanvasRenderingContext2D, rs: Rect[], W: number, H: number) {
+  // 주변을 넉넉히 보여 줘야 자연스럽게 채운다 — 지울 곳 크기에 맞춰 (작은 이모지는 좁게, 긴 자막은 넓게)
+  const ex = (k: (r: Rect) => number, f: (...v: number[]) => number) => f(...rs.map(k));
+  const gx0 = ex((r) => r.x, Math.min),
+    gy0 = ex((r) => r.y, Math.min);
+  const gx1 = ex((r) => r.x + r.w, Math.max),
+    gy1 = ex((r) => r.y + r.h, Math.max);
+  const PAD = Math.round(Math.min(160, Math.max(48, Math.max(gx1 - gx0, gy1 - gy0) * 0.35)));
+  const bx0 = Math.max(0, Math.floor(gx0 - PAD)),
+    by0 = Math.max(0, Math.floor(gy0 - PAD));
+  const bx1 = Math.min(W, Math.ceil(gx1 + PAD)),
+    by1 = Math.min(H, Math.ceil(gy1 + PAD));
   const cw = bx1 - bx0,
     ch = by1 - by0;
   if (cw < 8 || ch < 8) return;
@@ -371,19 +433,88 @@ async function inpaint(m: { ort: Ort; mig: OrtSession }, ctx: OffscreenCanvasRen
     planar[i + 2 * n] = d[i * 4 + 2];
   }
   for (const r of rs) {
-    const x0 = Math.max(0, r.x - bx0),
-      y0 = Math.max(0, r.y - by0);
-    const x1 = Math.min(cw, r.x + r.w - bx0),
-      y1 = Math.min(ch, r.y + r.h - by0);
+    const x0 = Math.max(0, Math.floor(r.x - bx0)),
+      y0 = Math.max(0, Math.floor(r.y - by0));
+    const x1 = Math.min(cw, Math.ceil(r.x + r.w - bx0)),
+      y1 = Math.min(ch, Math.ceil(r.y + r.h - by0));
     for (let y = y0; y < y1; y++) mask.fill(0, y * cw + x0, y * cw + x1);
   }
   const out = await m.mig.run({ image: new m.ort.Tensor("uint8", planar, [1, 3, ch, cw]), mask: new m.ort.Tensor("uint8", mask, [1, 1, ch, cw]) });
   const res = Object.values(out)[0].data as Uint8Array;
+  // 지울 곳까지의 거리(픽셀, 최대 FEATHER) — 바깥 FEATHER 픽셀은 원본과 섞는다
+  const FEATHER = 3;
+  const dist = new Uint8Array(n).fill(255);
+  for (let i = 0; i < n; i++) if (!mask[i]) dist[i] = 0;
+  for (let k = 1; k <= FEATHER; k++)
+    for (let y = 0; y < ch; y++)
+      for (let x = 0; x < cw; x++) {
+        const i = y * cw + x;
+        if (dist[i] !== 255) continue;
+        if ((x > 0 && dist[i - 1] === k - 1) || (x < cw - 1 && dist[i + 1] === k - 1) || (y > 0 && dist[i - cw] === k - 1) || (y < ch - 1 && dist[i + cw] === k - 1)) dist[i] = k;
+      }
   for (let i = 0; i < n; i++) {
-    if (mask[i]) continue;
-    d[i * 4] = res[i];
-    d[i * 4 + 1] = res[i + n];
-    d[i * 4 + 2] = res[i + 2 * n];
+    const dd = dist[i];
+    if (dd === 255) continue;
+    const a = dd === 0 ? 1 : 1 - dd / (FEATHER + 1);
+    d[i * 4] = Math.round(res[i] * a + d[i * 4] * (1 - a));
+    d[i * 4 + 1] = Math.round(res[i + n] * a + d[i * 4 + 1] * (1 - a));
+    d[i * 4 + 2] = Math.round(res[i + 2 * n] * a + d[i * 4 + 2] * (1 - a));
   }
   ctx.putImageData(img, bx0, by0);
+}
+
+type Thumb = { data: Uint8ClampedArray; w: number; h: number };
+const TW = 144;
+let thumbCanvas: OffscreenCanvas | null = null;
+function thumbOf(v: HTMLVideoElement): Thumb {
+  const h = Math.max(2, Math.round((v.videoHeight * TW) / v.videoWidth));
+  if (!thumbCanvas || thumbCanvas.height !== h) thumbCanvas = new OffscreenCanvas(TW, h);
+  const c = thumbCanvas.getContext("2d", { willReadFrequently: true })!;
+  c.drawImage(v, 0, 0, TW, h);
+  return { data: c.getImageData(0, 0, TW, h).data, w: TW, h };
+}
+async function jpegOf(v: HTMLVideoElement, w: number): Promise<string> {
+  const h = Math.round((v.videoHeight * w) / v.videoWidth);
+  const c = new OffscreenCanvas(w, h);
+  c.getContext("2d")!.drawImage(v, 0, 0, w, h);
+  const blob = await c.convertToBlob({ type: "image/jpeg", quality: 0.85 });
+  return await new Promise<string>((res) => {
+    const fr = new FileReader();
+    fr.onload = () => res(String(fr.result));
+    fr.readAsDataURL(blob);
+  });
+}
+
+/**
+ * 작은 프레임들 → 컷마다 가운데 한 장씩 (긴 컷은 3초마다 한 장 더, 최대 max 장 — 넘으면 고르게).
+ * 각 사진이 맡는 구간(프레임 번호 from~to)도 같이: 그 사진에서 찾은 그래픽은 그 구간 내내 지운다.
+ */
+export function shotSamples(th: Thumb[], max: number): { k: number; from: number; to: number }[] {
+  if (!th.length) return [];
+  const cut = (a: Thumb, b: Thumb) => {
+    let s = 0;
+    for (let i = 0; i < a.data.length; i += 8) s += Math.abs(a.data[i] - b.data[i]) + Math.abs(a.data[i + 1] - b.data[i + 1]) + Math.abs(a.data[i + 2] - b.data[i + 2]);
+    return s / ((a.data.length / 8) * 3) > 28;
+  };
+  const shots: number[][] = [[0]];
+  for (let i = 1; i < th.length; i++) (cut(th[i - 1], th[i]) ? shots.push([i]) : shots[shots.length - 1].push(i));
+  let segs = shots.flatMap((sh) => {
+    const per = Math.max(1, Math.round(sh.length / 12));
+    return Array.from({ length: per }, (_, k) => {
+      const from = sh[Math.floor((k * sh.length) / per)],
+        to = sh[Math.floor(((k + 1) * sh.length) / per) - 1];
+      return { k: sh[Math.floor(((k + 0.5) * sh.length) / per)], from, to };
+    });
+  });
+  // 너무 많으면 이웃 구간끼리 합친다 (짧은 것부터)
+  while (segs.length > max) {
+    let best = 0;
+    for (let i = 1; i < segs.length - 1; i++) if (segs[i].to - segs[i].from < segs[best].to - segs[best].from) best = i;
+    const j = best === segs.length - 1 ? best - 1 : best;
+    const a = segs[j],
+      b = segs[j + 1];
+    const keep = a.to - a.from >= b.to - b.from ? a.k : b.k;
+    segs = [...segs.slice(0, j), { k: keep, from: a.from, to: b.to }, ...segs.slice(j + 2)];
+  }
+  return segs;
 }

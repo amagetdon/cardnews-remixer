@@ -330,7 +330,8 @@ export async function reviewScenes(cuts: { n: number; text: string; dataUrl: str
   const out = await parse<{ scenes: SceneReview }>({
     model: TEXT_MODEL,
     instructions:
-      "쇼핑 릴스 완성본 검수자입니다. 컷마다 자막(말)과 화면을 보고 match·quality·flow 를 1~5로 매기세요. 셋 중 하나라도 2 이하이면 후보 장면 중 그 말에 더 맞는 장면 시각을 swap 에, 아니면 -1. 같은 후보를 두 컷에 주지 마세요.",
+      "쇼핑 릴스 완성본 검수자입니다. 컷마다 자막(말)과 화면을 보고 match·quality·flow 를 1~5로 매기세요. 셋 중 하나라도 2 이하이면 후보 장면 중 그 말에 더 맞는 장면 시각을 swap 에, 아니면 -1. 같은 후보를 두 컷에 주지 마세요. " +
+      "이 영상은 제품 하나를 소개합니다(대부분의 컷에 나오는 그 제품). 다른 제품·다른 색·다른 물건이 주인공인 컷, 제품이 안 보이는 컷은 match 를 1로 주고 그 제품이 잘 보이는 후보로 바꾸세요. 마지막 컷(댓글 안내)도 그 제품이 가장 잘 보이는 장면이어야 합니다.",
     input: [
       {
         role: "user",
@@ -354,4 +355,58 @@ export async function reviewScenes(cuts: { n: number; text: string; dataUrl: str
     store: false,
   });
   return out?.scenes ?? [];
+}
+
+const overlaySchema = z.object({
+  frames: z.array(
+    z.object({
+      i: z.number().describe("사진 번호"),
+      boxes: z.array(
+        z.object({
+          kind: z.string().describe("arrow·emoji·sticker·logo·handle·badge·shape 중 하나"),
+          x: z.number().describe("왼쪽 끝 0~1000 (사진 가로 대비)"),
+          y: z.number().describe("위쪽 끝 0~1000 (사진 세로 대비)"),
+          w: z.number().describe("가로 0~1000"),
+          h: z.number().describe("세로 0~1000"),
+        }),
+      ),
+    }),
+  ),
+});
+export type OverlayBoxes = { i: number; boxes: { kind: string; x: number; y: number; w: number; h: number }[] }[];
+
+/**
+ * 원본 영상에 편집으로 붙인 그래픽(화살표·이모지·스티커·인스타 로고·계정 워터마크·배지) 자리 찾기.
+ * 글자 찾기 AI(PaddleOCR)는 글자만 잡아서 이런 그래픽이 남았다. 사진마다 상자(0~1000 비율)로.
+ * 제품·손·실제 물건·포장지 인쇄는 절대 넣지 않는다 (지우면 제품이 망가짐).
+ */
+export async function findOverlays(frames: Frame[]): Promise<OverlayBoxes> {
+  if (isMockMode()) return [];
+  const out = await parse<{ frames: OverlayBoxes }>(
+    {
+      model: TEXT_MODEL,
+      instructions:
+        "쇼핑 릴스 원본 영상의 장면 사진들입니다. 촬영한 장면 위에 편집 프로그램으로 '나중에 덧붙인' 그래픽만 찾아 상자로 주세요: " +
+        "빨간 화살표·손가락 아이콘 같은 화살표, 이모지(🛁😮 등)·스티커·움짤, 인스타그램·틱톡·유튜브 로고나 아이콘, @계정 워터마크, 테두리 있는 배지·도형. " +
+        "글자(자막)는 넣지 않아도 됩니다(따로 지움). 단 글자 줄 끝에 붙은 이모지는 꼭 넣으세요. " +
+        "촬영된 실제 물건(제품, 포장지와 거기 인쇄된 글자·그림, 손, 가구, 벽)은 절대 넣지 마세요 — 지우면 제품이 망가집니다. 확실하지 않으면 빼세요. " +
+        "상자는 그래픽을 빠짐없이 덮게 살짝 넉넉하게. 좌표는 사진 크기 대비 0~1000. 그래픽이 없는 사진은 boxes 를 빈 배열로.",
+      input: [
+        {
+          role: "user",
+          content: frames.flatMap((f, i): ResponseInputContent[] => [
+            { type: "input_text", text: `사진 ${i}` },
+            { type: "input_image", image_url: f.dataUrl, detail: "high" },
+          ]),
+        },
+      ],
+      text: { format: zodTextFormat(overlaySchema, "overlays") },
+      reasoning: { effort: "low" },
+      max_output_tokens: 6000,
+      store: false,
+    },
+    100_000,
+    0,
+  );
+  return out?.frames ?? [];
 }
