@@ -33,7 +33,8 @@ export function planCuts(
     const want = Math.min(maxFrom(d), Math.max(0, wants[i] ?? 0));
     const contiguous = (f: number) => !!prev && Math.abs(f - (prev.from + prev.dur)) < 0.5;
     // 원하는 자리에서 0.1초씩 양쪽으로 넓혀 가며 겹치지 않고 앞 컷과 이어지지 않는 곳
-    let best = -1;
+    // 마지막(댓글 안내) 컷은 늘 후킹 장면 그대로 — 빈 곳을 찾아 옮기면 다른 소스의 다른 제품이 걸린다 (운영 12/27)
+    let best = opts.reuseLast && i === durs.length - 1 ? Math.min(Math.max(0, want), maxFrom(d)) : -1;
     for (let r = 0; r <= srcDur && best < 0; r += 0.1) {
       for (const f of [want + r, want - r]) {
         if (f < 0 || f > maxFrom(d)) continue;

@@ -115,6 +115,8 @@ test("컷: AI 장면이 몰려 있어도 같은 장면 반복 대신 가까운 �
   const starts = durs.reduce((a, d, i) => [...a, i ? a[i - 1] + durs[i - 1] : 0], []);
   const cuts = planCuts([...scenes, scenes[0]], durs, starts, 60, { allowed: sceneWindows(scenes, 60, 1.5, 6), reuseLast: true });
   assert.equal(repeatedCuts(cuts), 0, cuts.map((c) => c.from.toFixed(1)).join(","));
+  // 빈 곳이 있어도 댓글 안내 컷은 후킹 장면 그대로
+  assert.equal(cuts[cuts.length - 1].from, 2);
   // 가까이 먼저 — 원하는 장면에서 너무 멀리 가지 않음
   cuts.slice(0, -1).forEach((c, i) => assert.ok(Math.abs(c.from - scenes[i]) <= 20, `멀리 감 ${i} ${c.from}`));
 });
