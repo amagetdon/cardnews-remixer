@@ -194,7 +194,7 @@ export default function VideoPersonas() {
               길이 (글자 또는 초 — 예: 150~260자, 20~30초)
               <input type="text" value={draft.length} maxLength={20} onChange={(e) => edit({ length: e.target.value })} />
               <span className="hint" style={{ fontWeight: 400 }}>
-                댓글 안내 빼고 {r.min}~{r.max}자로 써요 (1.2배 빠르기로 약 {Math.round(r.min / 7.9)}~{Math.round(r.max / 7.9)}초). 소스가 짧으면 그만큼 줄여요.
+                댓글 안내 빼고 {r.min}~{r.max}자로 써요 (1.4배 빠르기로 약 {Math.round(r.min / 9.2)}~{Math.round(r.max / 9.2)}초). 소스가 짧으면 그만큼 줄여요.
               </span>
             </label>
             <label>

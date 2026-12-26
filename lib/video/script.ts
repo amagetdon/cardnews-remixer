@@ -124,7 +124,7 @@ export async function speakLines(texts: string[], voice: VoiceId): Promise<strin
         input: t,
         instructions: "한국어 쇼핑 쇼츠 내레이션. 밝고 빠르게, 친한 언니가 추천하듯 생기 있게. 문장 끝을 늘이지 말 것.",
         response_format: "mp3",
-        speed: 1, // 빠르기는 브라우저에서 음 높이 그대로 1.2배(설정)로 바꾼다 (lib/video/voice.ts)
+        speed: 1, // 빠르기는 브라우저에서 음 높이 그대로 1.4배(설정)로 바꾼다 (lib/video/voice.ts)
       });
       return Buffer.from(await r.arrayBuffer()).toString("base64");
     }),
