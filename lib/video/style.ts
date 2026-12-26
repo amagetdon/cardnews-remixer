@@ -54,10 +54,8 @@ export type WatermarkStyle = {
 export type AdStyle = { on: boolean; text: string; size: number; x: "left" | "center" };
 export const DEFAULT_AD: AdStyle = { on: true, text: "광고", size: 28, x: "left" };
 export const AD_TEXTS = ["광고", "유료광고", "협찬"];
-/** 캡션 첫 줄 광고 문구 */
-export const AD_CAPTION = "[광고] 쿠팡 파트너스 활동으로 수수료를 받을 수 있어요";
 export const AD_OFF_NOTICE =
-  "영상에 광고 표시를 끄면 캡션 첫 줄에 '광고' 문구나 인스타 '유료 파트너십' 표시를 꼭 넣어 주세요 (쿠팡파트너스 등 추천 링크는 광고 표시 의무)";
+  "영상에 광고 표시를 끄면 인스타 '유료 파트너십' 표시를 켜 주세요 (쿠팡 파트너스 등 추천 링크는 광고 표시 의무 — 캡션 맨 끝 쿠팡 파트너스 고지는 항상 들어가요)";
 
 export type VideoTemplate = {
   id: string;
@@ -172,11 +170,6 @@ export function saveAd(a: AdStyle) {
   try {
     localStorage.setItem(AD_KEY, JSON.stringify(a));
   } catch {}
-}
-/** 캡션 첫 줄에 광고 문구가 없으면 붙인다 (이미 있으면 그대로) */
-export function withAdCaption(caption: string): string {
-  if (/^\s*[\[(【]?\s*(광고|유료\s*광고|협찬|AD\b)/i.test(caption) || caption.includes(AD_CAPTION)) return caption;
-  return `${AD_CAPTION}\n\n${caption}`.trim();
 }
 
 export function loadUserVideoTemplates(): VideoTemplate[] {
