@@ -849,7 +849,7 @@ export default function VideoApp() {
     if (!made) return;
     const a = document.createElement("a");
     a.href = made.url;
-    a.download = `donjakga_${new Date().toISOString().slice(0, 10)}.${made.ext}`;
+    a.download = `donjakga_${new Date().toLocaleDateString("sv-SE")}.${made.ext}`; // 내 컴퓨터 날짜 (toISOString 은 한국 새벽에 하루 전 날짜)
     a.click();
   };
 
