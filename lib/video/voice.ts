@@ -1,7 +1,7 @@
 /**
  * AI 목소리 다듬기 — 캡컷 자동컷(~/capcut-autocut)에서 검증한 규칙을 브라우저로.
  *  1) 줄마다 앞뒤 무음·숨소리를 자르고, 줄 안의 쉼(0.14초 넘는 무음)도 조여 붙인다 (말 조각만 남김)
- *  2) 말 빠르기 1.2배 (음 높이는 그대로 — WSOLA 시간 늘이기/줄이기)
+ *  2) 말 빠르기 1.4배 (음 높이는 그대로 — WSOLA 시간 늘이기/줄이기)
  *  3) 줄과 줄 사이는 거의 붙여서(0.06초) 빈 곳 없이 이어 놓는다 → 자막 1줄 = 소리 1조각 = 화면 1컷
  *  4) 마지막 '댓글에 나도 남겨주세요'는 끝까지 다 읽고 0.4초 뒤에 영상이 끝난다
  * 모두 Float32Array(모노) 위에서 도는 순수 함수라 Node 에서도 시험할 수 있다.
@@ -11,8 +11,11 @@
 export const SILENCE = { ratio: 0.03, minSilence: 0.14, pad: 0.03, win: 0.01 };
 /** 줄 사이 틈, 줄 안 조각 사이 틈, 끝 여유 */
 export const GAP = { line: 0.06, inner: 0.03, ctaTail: 0.4 };
-export const DEFAULT_SPEED = 1.2;
-export const SPEEDS = [0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5];
+export const DEFAULT_SPEED = 1.4;
+/** 소스 영상 빠르기 (소리 없는 화면만 빨라진다) */
+export const DEFAULT_VSPEED = 1.2;
+export const VSPEEDS = [1.0, 1.1, 1.2, 1.3, 1.5];
+export const SPEEDS = [0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8];
 
 /** 10ms 창 RMS */
 function envelope(x: Float32Array, rate: number, win = SILENCE.win): Float32Array {

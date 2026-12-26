@@ -11,7 +11,7 @@ import { concatVideos, sourceThumb } from "@/lib/video/concat";
 import { canClean, cleanVideo } from "@/lib/video/clean";
 import { breakKorean } from "@/lib/video/kbreak";
 import { planCuts, repeatedCuts, type Cut } from "@/lib/video/shots";
-import { DEFAULT_SPEED, forSpeech, layout, polish } from "@/lib/video/voice";
+import { DEFAULT_SPEED, DEFAULT_VSPEED, VSPEEDS, forSpeech, layout, polish } from "@/lib/video/voice";
 import { editStyle, loadRefRhythm, rhythmMaxChars, rhythmPrompt, type EditStyleId } from "@/lib/video/prefs";
 import { CoverMaker, RefPick, StylePick, VoicePick } from "@/components/video/VideoExtras";
 import { allPersonas, lengthRange, loadPicked, savePicked, type Persona } from "@/lib/video/persona";
@@ -79,8 +79,8 @@ const SEARCH: { key: string; label: string; langs: ("ko" | "zh" | "en")[]; url: 
   { key: "douyin", label: "도우인", langs: ["zh"], url: (q) => `https://www.douyin.com/search/${encodeURIComponent(q)}?type=video` },
 ];
 const OPT_KEY = "video.options.v2"; // v2: 기본 댓글 키워드 '나도'
-type Options = { keyword: string; voice: string; narration: boolean; ad: boolean; autoPick: boolean; captionAd: boolean; clean: boolean; speed: number; style: EditStyleId };
-const DEFAULT_OPT: Options = { keyword: "나도", voice: "coral", narration: true, ad: true, autoPick: true, captionAd: true, clean: true, speed: DEFAULT_SPEED, style: "basic" };
+type Options = { keyword: string; voice: string; narration: boolean; ad: boolean; autoPick: boolean; captionAd: boolean; clean: boolean; speed: number; style: EditStyleId; vspeed: number; speedV?: number };
+const DEFAULT_OPT: Options = { keyword: "나도", voice: "coral", narration: true, ad: true, autoPick: true, captionAd: true, clean: true, speed: DEFAULT_SPEED, style: "basic", vspeed: DEFAULT_VSPEED, speedV: 2 };
 /** 자동으로 고르는 소스 수 */
 const AUTO_PICK = 4; // 소스 3~4개면 영상 하나 충분 (캡컷 자동컷 경험)
 /** 박힌 글자가 이보다 많으면(화면 넓이×시간 비율) '글자 많은 영상'으로 보고 뒤로 보낸다 */
@@ -180,6 +180,13 @@ export default function VideoApp() {
   useEffect(() => {
     try {
       const s = JSON.parse(localStorage.getItem(OPT_KEY) || "null");
+      // 빠르기 기본이 바뀜(목소리 1.2→1.4배, 영상 1.2배) — 예전 기본값 그대로 쓰던 사람은 새 기본으로
+      if (s && !s.speedV) {
+        if (!s.speed || s.speed === 1.2) s.speed = DEFAULT_SPEED;
+        s.vspeed = DEFAULT_VSPEED;
+        s.speedV = 2;
+        localStorage.setItem(OPT_KEY, JSON.stringify({ ...DEFAULT_OPT, ...s }));
+      }
       if (s) setOpt({ ...DEFAULT_OPT, ...s });
       else {
         // 예전 설정(v1)을 이어받되, 비어 있던 댓글 키워드는 새 기본('나도')으로
@@ -252,6 +259,8 @@ export default function VideoApp() {
     const fit = maxCharsFor(measurerFor(st), lineMaxW(st));
     return Math.max(8, Math.min(16, fit, editStyle(opt.style).maxChars, rhythmMaxChars(loadRefRhythm(), opt.speed || DEFAULT_SPEED) ?? 16));
   };
+  /** 소스 영상 빠르기 */
+  const vsp = () => Math.min(1.5, Math.max(1, opt.vspeed || DEFAULT_VSPEED));
   const make = async (
     link = url,
     again?: { src: string; plan: VideoPlan; boxes: Box[]; duration: number; frames?: { t: number; dataUrl: string }[] },
@@ -349,6 +358,7 @@ export default function VideoApp() {
         const res = await postJson<{ plans: VideoPlan[] }>("/api/video/plan", {
           personas,
           speed: opt.speed,
+          vspeed: vsp(),
           frames: a.frames.map((f) => ({ t: f.t, dataUrl: f.small })),
           caption,
           keyword: opt.keyword.trim(),
@@ -389,8 +399,8 @@ export default function VideoApp() {
         prog.tick("voice", 0.6, "말 사이 빈 곳을 자르고 빠르기를 맞추는 중");
         const raw = audio.every(Boolean) ? await decodeClips(audio) : [];
         if (raw.length === parts.length + 1) {
-          // ③ 앞뒤·중간 쉼과 숨소리를 자르고 1.2배(설정) — 음 높이는 그대로
-          const speed = Math.min(1.5, Math.max(0.7, opt.speed || DEFAULT_SPEED));
+          // ③ 앞뒤·중간 쉼과 숨소리를 자르고 1.4배(설정) — 음 높이는 그대로
+          const speed = Math.min(1.8, Math.max(0.8, opt.speed || DEFAULT_SPEED));
           const clips = raw.map((b) => {
             const y = polish(b.getChannelData(0), b.sampleRate, speed);
             const nb = new AudioBuffer({ length: Math.max(1, y.length), sampleRate: b.sampleRate, numberOfChannels: 1 });
@@ -405,7 +415,8 @@ export default function VideoApp() {
           // ⑤ 컷: 줄마다 AI 가 고른 장면, 같은 장면 반복 없이. 댓글 안내 컷은 첫 줄(후킹) 장면 근처 = 제품이 잘 보이는 곳
           const starts = lay.map((x) => x.start);
           const durs = starts.map((st, i) => (starts[i + 1] ?? total) - st);
-          const cuts = planCuts([...parts.map((p) => p.scene), parts[0]?.scene ?? 0], durs, starts, duration);
+          // 소스는 영상 빠르기(기본 1.2배)로 재생 — 한 컷이 쓰는 소스 길이 = 화면 길이 × 빠르기
+          const cuts = planCuts([...parts.map((p) => p.scene), parts[0]?.scene ?? 0], durs.map((d) => d * vsp()), starts, duration);
           edit = { cuts, total, ctaAt };
           narration = { lines: [...lines, { text: plan.cta, start: ctaAt, end: total }], clips };
         }
@@ -426,7 +437,7 @@ export default function VideoApp() {
       const bake = async (cuts?: Cut[]) => {
         const r =
           narration && edit && cuts
-            ? await renderEdited(src, overlay, narration, cuts, edit.total, (f) => prog.tick("render", f))
+            ? await renderEdited(src, overlay, narration, cuts, edit.total, (f) => prog.tick("render", f), vsp())
             : await renderVideo(src, overlay, narration, (f) => prog.tick("render", f));
         let ck: Made["check"] = null;
         if (narration && edit && cuts) {
@@ -441,7 +452,7 @@ export default function VideoApp() {
       if (narration && edit && cands.length) {
         try {
           prog.tick("render", 1, "완성본 장면을 AI 가 하나씩 점수 매기는 중");
-          const shots = await grabFrames(baked.blob, edit.cuts.map((c) => c.at + c.dur / 2));
+          const shots = await grabFrames(baked.blob, edit.cuts.map((c) => c.at + c.dur / vsp() / 2));
           const { scenes } = await postJson<{ scenes: SceneReview }>("/api/video/review", {
             cuts: shots.map((dataUrl, k) => ({ n: k + 1, text: narration!.lines[k]?.text ?? "", dataUrl })),
             candidates: cands,
@@ -870,6 +881,16 @@ export default function VideoApp() {
           />
         </label>
         <VoicePick voice={opt.voice} speed={opt.speed} disabled={!opt.narration} onChange={(v) => setO(v)} />
+        <label>
+          <span>영상 빠르기 (소스 화면만, 소리 없음)</span>
+          <select value={opt.vspeed} onChange={(e) => setO({ vspeed: Number(e.target.value) })}>
+            {VSPEEDS.map((x) => (
+              <option key={x} value={x}>
+                {x.toFixed(1)}배{x === DEFAULT_VSPEED ? " (기본)" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
         <StylePick value={opt.style} onChange={(id) => setO({ style: id as EditStyleId })} />
         <PersonaPick />
         <RefPick />

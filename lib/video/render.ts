@@ -123,10 +123,16 @@ export async function renderEdited(
   cuts: { at: number; from: number }[],
   total: number,
   onProgress: (f: number) => void,
+  /** 소스 영상 빠르기 (화면만, 1.2배 기본) — 컷의 소스 길이는 이미 이만큼 길게 잡혀 있다 */
+  vspeed = 1,
 ): Promise<{ blob: Blob; ext: string }> {
   const { mime, ext } = pickMime(true);
   const vids = [await loadVideo(src), await loadVideo(src)];
-  vids.forEach((v) => (v.muted = true));
+  vids.forEach((v) => {
+    v.muted = true;
+    v.defaultPlaybackRate = vspeed;
+    v.playbackRate = vspeed;
+  });
   const canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;

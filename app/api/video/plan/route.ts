@@ -9,7 +9,7 @@ import { requireVideo, videoFail } from "@/lib/video/access";
 export const runtime = "nodejs";
 export const maxDuration = 120;
 
-type Body = { frames?: { t: number; dataUrl: string }[]; caption?: string; keyword?: string; duration?: number; slots?: { start: number; end: number; y: number }[]; maxChars?: number; personas?: Persona[]; speed?: number; direction?: string };
+type Body = { frames?: { t: number; dataUrl: string }[]; caption?: string; keyword?: string; duration?: number; slots?: { start: number; end: number; y: number }[]; maxChars?: number; personas?: Persona[]; speed?: number; vspeed?: number; direction?: string };
 
 /** 장면 캡처 + 캡션 → 상단 제목 + 내레이션(자막) + 캡션 */
 export async function POST(req: Request) {
@@ -36,7 +36,8 @@ export async function POST(req: Request) {
       cta: "",
       duration: base.duration,
       maxChars: Math.max(8, Math.min(24, Math.round(base.maxChars || 16))),
-      speed: Math.min(1.5, Math.max(0.7, Number(b.speed) || 1.2)),
+      speed: Math.min(1.8, Math.max(0.8, Number(b.speed) || 1.4)),
+      vspeed: Math.min(1.5, Math.max(1, Number(b.vspeed) || 1.2)),
       slotText: slotsText(base.slots),
       direction: String(b.direction ?? "").slice(0, 800),
     };

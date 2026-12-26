@@ -27,12 +27,12 @@ const WEAK_OPEN = /^(?:안녕하세요|오늘은|여러분|자\s|이번에|소�
 export const chars = (s: string) => s.replace(/\s/g, "").length;
 
 /** 소스 길이로 쓸 수 있는 글자 수 (말 빠르기 반영, 여유 10%) */
-export function paceBudget(footageSec: number, speed = 1.2): number {
+export function paceBudget(footageSec: number, speed = 1.4): number {
   return Math.floor(footageSec * 0.9 * CHARS_PER_SEC * speed);
 }
 
 /** 이 페르소나·소스로 써야 할 글자 범위 — 페르소나 범위를 지키되 소스가 짧으면 위쪽을 줄인다 */
-export function targetRange(persona: Persona | undefined, footageSec: number, speed = 1.2): { min: number; max: number } {
+export function targetRange(persona: Persona | undefined, footageSec: number, speed = 1.4): { min: number; max: number } {
   const r = lengthRange(persona?.length ?? "150~260자");
   const budget = paceBudget(Math.max(footageSec, 20), speed); // 컷 편집으로 같은 영상의 다른 순간도 쓰니 20초 아래로는 줄이지 않음
   const max = Math.max(r.min + 20, Math.min(r.max, budget));

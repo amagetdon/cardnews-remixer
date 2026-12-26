@@ -2,7 +2,7 @@
  * 페르소나 대본 작가 — 품질 파이프라인 (타임투쇼핑 STUDIO 의 대본 버전·저장 전 검사·컷 맞춤을 우리 방식으로).
  *  1) 고른 페르소나마다 대본을 동시에 쓴다 (구조화 출력). 먼저 영상에서 제품 사실·보여 줄 수 있는 동작을 뽑고 그걸로만 쓴다.
  *  2) 저장 전 검사(quality.ts)에 걸리면 이유를 붙여 한 번 다시 쓴다.
- *  3) 길이는 페르소나 범위와 소스 길이(1.2배 기준 초당 글자) 안으로.
+ *  3) 길이는 페르소나 범위와 소스 길이(말 빠르기 기준 초당 글자, 영상 빠르기만큼 줄어든 소스 길이) 안으로.
  *  4) 컷 맞춤 심사: 모든 버전을 장면 사진과 같이 한 번에 보여 주고 줄마다 받쳐 주는 장면(좋음/애매/없음)을 고르게 한다.
  *     장면 없는 줄은 말만 살짝 바꾸고(첫 줄 제외, 3줄까지), 설명만 하는 군더더기는 3줄까지 뺀다(첫 줄·끝 줄·핵심 시연 제외).
  *     첫 줄은 첫 장면에서 바로 보이는 변화를 가리키게, 반전·결과는 미리 말하지 않게.
@@ -17,7 +17,7 @@ import { chars, checkScript, targetRange, tidyCaption, tidyLine } from "./qualit
 import { type Line, type VideoPlan } from "./shared";
 
 type Frame = { t: number; dataUrl: string };
-export type WriteInput = { frames: Frame[]; caption: string; cta: string; duration: number; maxChars: number; speed: number; slotText: string; direction?: string };
+export type WriteInput = { frames: Frame[]; caption: string; cta: string; duration: number; maxChars: number; speed: number; slotText: string; direction?: string; vspeed?: number };
 
 const MODEL_FALLBACK = process.env.OPENAI_TEXT_MODEL_FALLBACK || "";
 
@@ -87,7 +87,7 @@ function frameContent(i: WriteInput, lead: string): ResponseInputContent[] {
     {
       type: "input_text",
       text:
-        `${lead}\n쇼핑 릴스 소스 영상 길이 ${i.duration.toFixed(1)}초. 완성본은 AI 목소리를 ${i.speed}배로 빈틈 없이 이어 붙이고, 자막 줄마다 그 줄의 scene 장면으로 컷이 바뀝니다. scene 은 0~${Math.max(0, i.duration - 0.5).toFixed(1)}초 안에서.\n` +
+        `${lead}\n쇼핑 릴스 소스 영상 길이 ${i.duration.toFixed(1)}초. 완성본은 AI 목소리를 ${i.speed}배, 소스 화면을 ${i.vspeed ?? 1}배로 빈틈 없이 이어 붙이고, 자막 줄마다 그 줄의 scene 장면으로 컷이 바뀝니다. scene 은 0~${Math.max(0, i.duration - 0.5).toFixed(1)}초 안에서.\n` +
         `장면마다 시간(초)을 적었고, 원본 자막 자리는 빨간 테두리로 표시했어요.\n원본 자막 자리:\n${i.slotText}\n\n원본 캡션:\n${i.caption || "(없음)"}\n\n댓글 안내(캡션 마지막 줄 그대로): "${i.cta}"`,
     },
     ...i.frames.flatMap((f): ResponseInputContent[] => [
@@ -114,7 +114,7 @@ export function shortfall(p: VideoPlan, range: { min: number; max: number }): nu
 }
 
 export async function writeVersion(x: Persona, i: WriteInput): Promise<VideoPlan> {
-  const range = targetRange(x, i.duration, i.speed);
+  const range = targetRange(x, i.duration / (i.vspeed ?? 1), i.speed);
   const check = (p: VideoPlan) => checkScript(p.lines.map((l) => l.text), { persona: x, source: i.caption, cta: p.cta, range });
   if (isMockMode()) {
     const ex = x.example.split("\n").map((t) => t.trim()).filter(Boolean);
@@ -217,7 +217,7 @@ export async function judgeVersions(plans: VideoPlan[], i: WriteInput, personas:
   const scored = plans.map((p) => {
     const j = judged?.versions.find((v) => v.id === p.persona?.id);
     const per = personas.find((x) => x.id === p.persona?.id);
-    const range = targetRange(per, i.duration, i.speed);
+    const range = targetRange(per, i.duration / (i.vspeed ?? 1), i.speed);
     // 짧은 대본은 장면이 잘 맞아도 추천하지 않는다 (모자란 비율 × 10점)
     const short = shortfall(p, range) * 10;
     if (!j) return { p, s: (p.quality?.issues.length ?? 0) * 0.5 + short };

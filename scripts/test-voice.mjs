@@ -37,6 +37,14 @@ test("1.2배 빠르기 — 길이가 1/1.2", () => {
   assert.ok(Math.abs(sec(y) - 3 / 1.2) < 0.06, `길이 ${sec(y)}`);
 });
 
+test("1.4배(새 기본)·1.8배(최대)도 길이가 1/빠르기", () => {
+  const x = speech([3]);
+  for (const sp of [1.4, 1.8, 0.8]) {
+    const y = stretch(x, RATE, sp);
+    assert.ok(Math.abs(sec(y) - 3 / sp) < 0.08, `${sp}배 길이 ${sec(y)}`);
+  }
+});
+
 test("이어 붙이면 말 사이 빈 곳이 0.15초 이하, 댓글 안내는 끝까지 + 0.4초", () => {
   const clips = [[0.3, 1.4, 0.5], [0.2, 1.1, 0.6], [0.4, 0.9, 0.3], [0.2, 1.6, 0.8]].map((p) => polish(speech([0, ...p]), RATE, 1.2));
   const lay = layout(clips.map(sec));
