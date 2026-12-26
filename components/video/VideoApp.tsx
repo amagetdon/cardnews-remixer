@@ -417,7 +417,7 @@ export default function VideoApp() {
           const durs = starts.map((st, i) => (starts[i + 1] ?? total) - st);
           // 소스는 영상 빠르기(기본 1.2배)로 재생 — 한 컷이 쓰는 소스 길이 = 화면 길이 × 빠르기
           // 쓸 수 있는 구간 = AI 가 줄마다 고른 '그 제품' 장면 근처만 (소스 끝의 다른 제품 화면으로 밀려나지 않게)
-          const allowed = sceneWindows(parts.map((p) => p.scene), duration, 1, 3 * vsp());
+          const allowed = sceneWindows(parts.map((p) => p.scene), duration, 1.5, 5 * vsp());
           const cuts = planCuts([...parts.map((p) => p.scene), parts[0]?.scene ?? 0], durs.map((d) => d * vsp()), starts, duration, { allowed, reuseLast: true });
           edit = { cuts, total, ctaAt, allowed };
           narration = { lines: [...lines, { text: plan.cta, start: ctaAt, end: total }], clips };
@@ -467,7 +467,7 @@ export default function VideoApp() {
             const wants = edit.cuts.map((c) => c.from);
             for (const x of low) wants[x.n - 1] = x.swap;
             // 바꿀 장면(심사가 고른 후보)은 쓸 수 있는 구간에 더해 준다
-            const allowed = edit.allowed ? [...edit.allowed, ...sceneWindows(low.map((x) => x.swap), duration, 1, 3 * vsp())] : undefined;
+            const allowed = edit.allowed ? [...edit.allowed, ...sceneWindows(low.map((x) => x.swap), duration, 1.5, 5 * vsp())] : undefined;
             const cuts = planCuts(wants, edit.cuts.map((c) => c.dur), edit.cuts.map((c) => c.at), duration, { allowed, reuseLast: true });
             prog.set("render", "run");
             prog.tick("render", 0, `점수 낮은 장면 ${low.length}개를 바꿔 다시 굽는 중`);
