@@ -1,7 +1,7 @@
 // 목소리·컷 규칙 테스트 — node scripts/test-voice.mjs (Node 23+ 는 .ts 를 바로 읽는다)
 // 말 사이 빈 곳이 남거나, 댓글 안내가 끝까지 안 읽히거나, 같은 장면이 반복되거나, 자막이 규칙과 다르게 나뉘면 실패한다.
 import assert from "node:assert/strict";
-import { GAP, innerSilences, layout, polish, stretch, tighten, voicedChunks, forSpeech } from "../lib/video/voice.ts";
+import { GAP, ctaPlayedFull, innerSilences, layout, polish, stretch, tighten, voicedChunks, forSpeech } from "../lib/video/voice.ts";
 import { breakKorean } from "../lib/video/kbreak.ts";
 import { planCuts, repeatedCuts } from "../lib/video/shots.ts";
 
@@ -90,6 +90,28 @@ test("컷: 자막 수 = 컷 수, 같은 장면 반복 없음, 앞 컷과 이어�
   assert.equal(cuts.length, durs.length);
   assert.equal(repeatedCuts(cuts), 0);
   for (let i = 1; i < cuts.length; i++) assert.ok(Math.abs(cuts[i].from - (cuts[i - 1].from + cuts[i - 1].dur)) >= 0.5, `이어짐 ${i}`);
+});
+
+
+test("댓글 안내 끝까지 — 마지막 목소리가 예정된 끝까지 와야 통과 (끝에 무음만 있으면 통과하던 문제)", () => {
+  // 운영 굳은 영상: 목소리 21.76초에 끊기고 영상은 24.6초 (전체 예정 24.2초)
+  assert.equal(ctaPlayedFull(21.76, 24.2), false);
+  // 정상: 목소리 끝 22.79초, 예정 23.2초 (끝 여유 0.4초)
+  assert.equal(ctaPlayedFull(22.79, 23.2), true);
+  assert.equal(ctaPlayedFull(23.2 - GAP.ctaTail - 0.2, 23.2), true);
+});
+
+test("완성본 그리기는 워커 타이머로 — 탭이 뒤로 가거나 화면이 꺼져도 화면이 굳지 않게", async () => {
+  const fs = await import("node:fs");
+  for (const f of ["render.ts", "concat.ts"]) {
+    const src = fs.readFileSync(new URL(`../lib/video/${f}`, import.meta.url), "utf8");
+    assert.ok(!/requestAnimationFrame\(tick\)/.test(src), `${f} 에 requestAnimationFrame(tick) 남음`);
+    assert.ok(/nextFrame\(tick\)/.test(src), f);
+  }
+  const r = fs.readFileSync(new URL("../lib/video/render.ts", import.meta.url), "utf8");
+  assert.ok(/new Worker\(/.test(r) && /stall/.test(r));
+  const app = fs.readFileSync(new URL("../components/video/VideoApp.tsx", import.meta.url), "utf8");
+  assert.ok(/baked\.check\.stalled \|\| !baked\.check\.ctaFull/.test(app), "멈춤·잘림이면 다시 굽기");
 });
 
 console.log(`\n${n}개 통과`);

@@ -84,9 +84,9 @@ export async function renderVideo(
     const tick = () => {
       draw();
       if (v.ended) return resolve();
-      requestAnimationFrame(tick);
+      nextFrame(tick);
     };
-    requestAnimationFrame(tick);
+    nextFrame(tick);
     v.onended = () => resolve();
   });
   draw();
@@ -97,6 +97,28 @@ export async function renderVideo(
 }
 
 /** 한 영상 요소를 그 시각으로 옮기고 그 화면이 준비될 때까지 */
+/**
+ * 다음 화면 그리기 — 탭이 뒤로 가거나 화면이 꺼지면 requestAnimationFrame 이 멈춰 완성본 화면이 굳는다(소리만 흐름).
+ * 그래서 워커 타이머(약 60번/초, 뒤 탭에서도 계속)로 돌리고, 워커를 못 만들면 requestAnimationFrame.
+ */
+let ticker: Worker | null | undefined;
+const waiting: (() => void)[] = [];
+export function nextFrame(cb: () => void) {
+  if (ticker === undefined) {
+    try {
+      ticker = new Worker(URL.createObjectURL(new Blob(["setInterval(() => postMessage(0), 16)"], { type: "text/javascript" })));
+      ticker.onmessage = () => waiting.splice(0).forEach((f) => f());
+    } catch {
+      ticker = null;
+    }
+  }
+  if (ticker) waiting.push(cb);
+  else requestAnimationFrame(() => cb());
+}
+
+/** 그리기 사이가 이만큼(초) 넘게 비면 화면이 멈춘 것으로 본다 (완성본에 굳은 화면이 들어감) */
+export const STALL_SEC = 0.5;
+
 function seekTo(v: HTMLVideoElement, t: number): Promise<void> {
   return new Promise((resolve) => {
     const target = Math.min(Math.max(0, t), Math.max(0, (v.duration || 0) - 0.05));
@@ -125,7 +147,7 @@ export async function renderEdited(
   onProgress: (f: number) => void,
   /** 소스 영상 빠르기 (화면만, 1.2배 기본) — 컷의 소스 길이는 이미 이만큼 길게 잡혀 있다 */
   vspeed = 1,
-): Promise<{ blob: Blob; ext: string }> {
+): Promise<{ blob: Blob; ext: string; /** 가장 길게 그리기가 멈췄던 시간(초) */ stall: number }> {
   const { mime, ext } = pickMime(true);
   const vids = [await loadVideo(src), await loadVideo(src)];
   vids.forEach((v) => {
@@ -173,8 +195,13 @@ export async function renderEdited(
     s.connect(dest);
     s.start(t0 + l.start);
   });
+  let lastTick = performance.now();
+  let stall = 0;
   await new Promise<void>((resolve) => {
     const tick = () => {
+      const now = performance.now();
+      stall = Math.max(stall, (now - lastTick) / 1000);
+      lastTick = now;
       const t = ac.currentTime - t0;
       if (t >= total) return resolve();
       let k = cur;
@@ -196,9 +223,9 @@ export async function renderEdited(
         void active.play();
       }
       draw(Math.max(0, t));
-      requestAnimationFrame(tick);
+      nextFrame(tick);
     };
-    requestAnimationFrame(tick);
+    nextFrame(tick);
   });
   // 녹화기는 소리를 조금 늦게 받아 쓴다 — 바로 멈추면 댓글 안내 끝 0.3~0.5초가 잘린다. 마지막 화면 그대로 잠깐 더 녹화
   vids.forEach((v) => v.pause());
@@ -208,14 +235,14 @@ export async function renderEdited(
     const tick = () => {
       draw(total);
       if (performance.now() >= until) return resolve();
-      requestAnimationFrame(tick);
+      nextFrame(tick);
     };
-    requestAnimationFrame(tick);
+    nextFrame(tick);
   });
   rec.stop();
   await stopped;
   await ac.close();
-  return { blob: new Blob(chunks, { type: mime.split(";")[0] }), ext };
+  return { blob: new Blob(chunks, { type: mime.split(";")[0] }), ext, stall };
 }
 
 /** 완성 영상의 소리에서 말 사이 빈 곳(0.3초 넘는 무음) 찾기 — 자동 검사 */

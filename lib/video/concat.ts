@@ -1,6 +1,7 @@
 "use client";
 
 import { H, W, loadVideo, pickMime } from "@/lib/shortform/client";
+import { nextFrame } from "./render";
 
 /** 소스 카드에 쓸 첫 장면 그림 + 길이 */
 export async function sourceThumb(src: string): Promise<{ thumb: string; duration: number }> {
@@ -116,9 +117,9 @@ export async function concatVideos(srcs: string[], maxSec: number, onProgress: (
         if (over) return;
         draw(v);
         if (v.ended || v.currentTime >= left) return end();
-        requestAnimationFrame(tick);
+        nextFrame(tick);
       };
-      requestAnimationFrame(tick);
+      nextFrame(tick);
       v.onended = end;
     });
     v.pause();

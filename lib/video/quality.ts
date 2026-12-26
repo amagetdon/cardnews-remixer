@@ -86,12 +86,13 @@ export function lineLimit(maxChars: number): number {
 function norm(s: string): string {
   return s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 }
+export const REPEAT_OVERLAP = 0.55;
 function bigrams(s: string): Set<string> {
   const out = new Set<string>();
   for (let k = 0; k < s.length - 1; k++) out.add(s.slice(k, k + 2));
   return out;
 }
-/** 같은 말을 되풀이한 줄 쌍 [앞 줄 번호, 뒤 줄 번호] (1부터) — 한 줄이 다른 줄을 품거나 두 글자 묶음이 70% 넘게 겹치면 */
+/** 같은 말을 되풀이한 줄 쌍 [앞 줄 번호, 뒤 줄 번호] (1부터) — 한 줄이 다른 줄을 품거나, 짧은 줄 기준 두 글자 묶음이 55% 넘게 겹치면 */
 export function repeatedLines(texts: string[]): [number, number][] {
   const out: [number, number][] = [];
   const ns = texts.map(norm);
@@ -105,7 +106,7 @@ export function repeatedLines(texts: string[]): [number, number][] {
         const bx = bigrams(x), by = bigrams(y);
         let same = 0;
         for (const g of bx) if (by.has(g)) same++;
-        dup = same / Math.min(bx.size, by.size) >= 0.7;
+        dup = same / Math.min(bx.size, by.size) >= REPEAT_OVERLAP;
       }
       if (dup) {
         out.push([a + 1, b + 1]);
@@ -135,6 +136,18 @@ export function badness(issueCount: number, lineCount: number, short: number): n
  * 남은 시간에서 심사 몫을 떼고, 호출 하나는 perCall 을 넘기지 않는다. 남은 시간이 minCall 보다 적으면 0(호출하지 않음).
  */
 export const PLAN_BUDGET = { total: 280_000, judge: 60_000, perCall: 70_000, minCall: 25_000 };
+/**
+ * 잠깐 막힌 오류면 기다릴 시간(ms), 다시 해도 소용없으면 null.
+ * 1분당 한도(429, 잔액 부족 제외)·서버 오류(5xx)·연결 끊김(상태 없음)만 다시. 서버가 알려 준 대기 시간(retry-after)을 따르되 15초까지.
+ */
+export function retryDelay(o: { status?: number; quota?: boolean; retryAfterSec?: number }, attempt: number): number | null {
+  const st = o.status;
+  const transient = (st === 429 && !o.quota) || (st !== undefined && st >= 500) || st === undefined || st === 408 || st === 409;
+  if (!transient) return null;
+  const ra = o.retryAfterSec && Number.isFinite(o.retryAfterSec) ? o.retryAfterSec * 1000 : 2000 * (attempt + 1);
+  return Math.min(15_000, Math.max(500, ra));
+}
+
 export function callTimeout(startedAt: number, now: number, b = PLAN_BUDGET): number {
   const left = startedAt + b.total - b.judge - now;
   return left < b.minCall ? 0 : Math.min(b.perCall, left);
