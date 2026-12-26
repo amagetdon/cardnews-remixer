@@ -1,7 +1,7 @@
 // 대본 품질 규칙 테스트 — node scripts/test-script.mjs
 import assert from "node:assert/strict";
 import { BUILTIN_PERSONAS, lengthRange, copiedRun } from "../lib/video/persona.ts";
-import { checkScript, chars, paceBudget, targetRange, tidyCaption, tidyLine } from "../lib/video/quality.ts";
+import { PLAN_BUDGET, badness, callTimeout, checkScript, chars, lineLimit, paceBudget, repeatedLines, splitLongLines, targetRange, tidyCaption, tidyLine } from "../lib/video/quality.ts";
 import { DISCLOSURE } from "../lib/caption.ts";
 
 let n = 0;
@@ -56,6 +56,63 @@ test("캡션 구조 — [광고] 줄·잘못된 고지는 빼고, 후킹 → 본
   assert.ok(!c.includes("[광고]"));
   assert.ok(c.endsWith(DISCLOSURE));
   assert.equal(c.split(DISCLOSURE).length, 2, "고지는 한 번만");
+});
+
+
+const R = { min: 40, max: 200 };
+test("① 빈 대본 — 다시 쓴 결과가 비면 원래 대본보다 무조건 나쁨", () => {
+  assert.equal(badness(1, 0, 1), Infinity);
+  assert.ok(badness(3, 6, 0.5) < badness(0, 0, 0), "문제 3개짜리 대본이 빈 대본보다 낫다");
+  assert.equal(badness(2, 6, 0.25), 2.25);
+  assert.deepEqual(checkScript([], { source: "", cta: CTA, range: R }).map((q) => q.code), ["empty"]);
+});
+
+test("② 시간 예산 — 쓰기 1번 + 다시 쓰기 2번 + 심사가 함수 한도(300초) 안에", () => {
+  const b = PLAN_BUDGET;
+  assert.ok(b.total <= 290_000, "함수 한도 300초보다 여유");
+  // 최악: 호출마다 시간 한도를 다 써도 쓰기 3번 + 심사 ≤ total
+  let now = 0, calls = 0;
+  for (;;) { const t = callTimeout(0, now); if (!t || calls === 3) break; now += t; calls++; }
+  assert.ok(calls >= 2, `쓰기 + 다시 쓰기 최소 1번은 들어감 (${calls}번)`);
+  assert.ok(now + b.judge <= b.total, `쓰기 ${now / 1000}초 + 심사 ${b.judge / 1000}초 ≤ ${b.total / 1000}초`);
+  assert.equal(callTimeout(0, b.total - b.judge - 10_000), 0, "남은 시간이 모자라면 호출 안 함");
+  assert.equal(callTimeout(0, 0), b.perCall, "호출 하나는 perCall 까지");
+});
+
+test("③ 한 줄 길이 — 한도를 넘는 줄은 검사에 걸리고, 남으면 자막 규칙으로 쪼갠다", () => {
+  const long = "직접 써 보니 손잡이를 잡은 채로 폰 카메라 화면을 볼 수 있어요";
+  assert.equal(lineLimit(16), 21);
+  const q = checkScript(["폰에 이걸 붙인다고요", long, "이렇게 들고 다녀요"], { source: "", cta: CTA, range: R, maxChars: 16 });
+  assert.ok(q.some((x) => x.code === "linelen"), JSON.stringify(q));
+  assert.ok(!checkScript(["폰에 이걸 붙인다고요", "손잡이를 잡고 찍어요"], { source: "", cta: CTA, range: R, maxChars: 16 }).some((x) => x.code === "linelen"));
+  const out = splitLongLines([{ text: long, scene: 3 }, { text: "짧은 줄이에요", scene: 5 }], 16);
+  assert.ok(out.length >= 3, JSON.stringify(out));
+  assert.equal(out.map((l) => l.text).join(" ").replace(/\s/g, ""), (long + "짧은 줄이에요").replace(/\s/g, ""), "글자는 그대로");
+  assert.ok(out.every((l) => chars(l.text) <= lineLimit(16)), JSON.stringify(out));
+  assert.ok(out.slice(0, -1).every((l) => l.scene === 3));
+});
+
+test("④ 여러 제품 영상 — 하나만 골라 쓰라는 지시가 대본 작가 지시에 들어감", async () => {
+  const src = (await import("node:fs")).readFileSync(new URL("../lib/video/writer.ts", import.meta.url), "utf8");
+  assert.ok(/MULTI_PRODUCT_RULE =\s*\n?\s*"영상에 여러 제품이 나오면[^"]*하나만 골라/.test(src), "규칙 문구");
+  assert.ok(/MULTI_PRODUCT_RULE,/.test(src), "instructions 에 들어감");
+  assert.ok(/product: z\.string\(\)\.describe\("이 대본이 소개할 제품 딱 하나/.test(src), "facts.product 는 하나");
+});
+
+test("⑤ 되풀이 — 같은 말·겹치는 줄은 걸린다", () => {
+  const t = ["남편이 이 렌즈 보고 한 말", "바다 쪽을 비춰 보니까", "멀리 있던 등대도 보이네요", "꼭 작은 카메라 같죠", "멀리 등대도 보이네요"];
+  assert.deepEqual(repeatedLines(t), [[3, 5]]);
+  const q = checkScript(t, { source: "", cta: CTA, range: R });
+  assert.ok(q.some((x) => x.code === "repeat" && x.msg.includes("5번째")), JSON.stringify(q));
+  assert.deepEqual(repeatedLines(["손잡이를 잡고 찍어요", "끈으로 들고 다녀요", "등대도 보이네요"]), []);
+});
+
+test("기본 페르소나 예시 대본은 한 줄 길이·되풀이 검사도 통과", () => {
+  for (const p of BUILTIN_PERSONAS) {
+    const lines = p.example.split("\n").map((x) => tidyLine(x)).filter(Boolean);
+    const q = checkScript(lines, { persona: p, source: "", cta: CTA, range: lengthRange(p.length), maxChars: 16 }).filter((x) => x.code === "linelen" || x.code === "repeat");
+    assert.deepEqual(q, [], p.name + " " + JSON.stringify(q));
+  }
 });
 
 console.log(`\n${n}개 통과`);

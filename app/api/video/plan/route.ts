@@ -7,7 +7,7 @@ import { clampPersona, type Persona } from "@/lib/video/persona";
 import { requireVideo, videoFail } from "@/lib/video/access";
 
 export const runtime = "nodejs";
-export const maxDuration = 120;
+export const maxDuration = 300; // 쓰기 1번 + 다시 쓰기 최대 2번 + 컷 맞춤 심사 (시간 예산은 lib/video/quality.ts PLAN_BUDGET)
 
 type Body = { frames?: { t: number; dataUrl: string }[]; caption?: string; keyword?: string; duration?: number; slots?: { start: number; end: number; y: number }[]; maxChars?: number; personas?: Persona[]; speed?: number; vspeed?: number; direction?: string };
 
@@ -15,6 +15,7 @@ type Body = { frames?: { t: number; dataUrl: string }[]; caption?: string; keywo
 export async function POST(req: Request) {
   try {
     await requireVideo();
+    const startedAt = Date.now();
     const b = ((await req.json().catch(() => ({}))) ?? {}) as Body;
     const frames = (b.frames ?? []).filter((f) => typeof f.dataUrl === "string" && f.dataUrl.startsWith("data:image/")).slice(0, 16);
     if (!frames.length) return NextResponse.json({ error: "영상 장면을 읽지 못했어요." }, { status: 400 });
@@ -40,10 +41,12 @@ export async function POST(req: Request) {
       vspeed: Math.min(1.5, Math.max(1, Number(b.vspeed) || 1.2)),
       slotText: slotsText(base.slots),
       direction: String(b.direction ?? "").slice(0, 800),
+      startedAt,
     };
     const plans = await withApiKey(key, async () => {
       const done = (await Promise.allSettled(personas.map((x) => writeVersion(x, { ...input, cta: x.cta.trim() || ctaText(base.keyword) }))))
-        .flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+        .flatMap((r) => (r.status === "fulfilled" ? [r.value] : []))
+        .filter((p) => p.lines.length > 0); // 빈 대본은 고를 수 없게 아예 뺀다
       if (!done.length) throw new Error("대본을 만들지 못했어요.");
       return judgeVersions(done, { ...input, cta: ctaText(base.keyword) }, personas);
     });

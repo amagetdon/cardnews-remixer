@@ -8,6 +8,7 @@
  * 가볍게 고칠 수 있는 것(줄 끝 마침표·느낌표, 해시태그)은 다시 쓰지 않고 바로 고친다.
  */
 import { DISCLOSURE } from "../caption";
+import { breakKorean } from "./kbreak";
 import { copiedRun, lengthRange, type Persona } from "./persona";
 
 /** 1.0배 빠르기 한국어 내레이션 초당 글자 수(띄어쓰기 빼고) — 타임투 기준과 같은 6.6 */
@@ -76,7 +77,70 @@ export function tidyCaption(c: string, cta: string): string {
 
 export type Issue = { code: string; msg: string };
 
-export function checkScript(texts: string[], o: { persona?: Persona; source: string; cta: string; range: { min: number; max: number } }): Issue[] {
+/** 한 줄 길이 한도 — 자막 한 줄 글자 수(띄어쓰기 빼고)의 1.3배까지 봐준다 */
+export function lineLimit(maxChars: number): number {
+  return Math.max(10, Math.round(maxChars * 1.3));
+}
+
+/** 줄 비교용: 띄어쓰기·문장부호 빼고 소문자 */
+function norm(s: string): string {
+  return s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+}
+function bigrams(s: string): Set<string> {
+  const out = new Set<string>();
+  for (let k = 0; k < s.length - 1; k++) out.add(s.slice(k, k + 2));
+  return out;
+}
+/** 같은 말을 되풀이한 줄 쌍 [앞 줄 번호, 뒤 줄 번호] (1부터) — 한 줄이 다른 줄을 품거나 두 글자 묶음이 70% 넘게 겹치면 */
+export function repeatedLines(texts: string[]): [number, number][] {
+  const out: [number, number][] = [];
+  const ns = texts.map(norm);
+  for (let b = 1; b < ns.length; b++)
+    for (let a = 0; a < b; a++) {
+      const x = ns[a], y = ns[b];
+      if (x.length < 5 || y.length < 5) continue;
+      const [short, long] = x.length <= y.length ? [x, y] : [y, x];
+      let dup = long.includes(short);
+      if (!dup) {
+        const bx = bigrams(x), by = bigrams(y);
+        let same = 0;
+        for (const g of bx) if (by.has(g)) same++;
+        dup = same / Math.min(bx.size, by.size) >= 0.7;
+      }
+      if (dup) {
+        out.push([a + 1, b + 1]);
+        break;
+      }
+    }
+  return out;
+}
+
+/** 한 줄 한도를 넘는 줄을 자막 줄 나누기 규칙(연결어미·화제 뒤)으로 쪼갠다 — 다시 쓰기로도 안 고쳐졌을 때 마지막 안전장치 */
+export function splitLongLines<T extends { text: string }>(lines: T[], maxChars: number): T[] {
+  const lim = lineLimit(maxChars);
+  return lines.flatMap((l) => {
+    if (chars(l.text) <= lim) return [l];
+    const parts = breakKorean(l.text, (s) => chars(s), maxChars, maxChars);
+    return parts.length > 1 ? parts.map((text) => ({ ...l, text })) : [l];
+  });
+}
+
+/** 다시 쓴 대본이 앞 대본보다 나은지 비교할 때 쓰는 나쁨 점수 — 빈 대본은 무조건 가장 나쁨 */
+export function badness(issueCount: number, lineCount: number, short: number): number {
+  return lineCount === 0 ? Infinity : issueCount + short;
+}
+
+/**
+ * 대본 쓰기 시간 예산 (Vercel 함수 한도 안에서 쓰기 1번 + 다시 쓰기 2번 + 컷 맞춤 심사가 반드시 끝나게).
+ * 남은 시간에서 심사 몫을 떼고, 호출 하나는 perCall 을 넘기지 않는다. 남은 시간이 minCall 보다 적으면 0(호출하지 않음).
+ */
+export const PLAN_BUDGET = { total: 280_000, judge: 60_000, perCall: 70_000, minCall: 25_000 };
+export function callTimeout(startedAt: number, now: number, b = PLAN_BUDGET): number {
+  const left = startedAt + b.total - b.judge - now;
+  return left < b.minCall ? 0 : Math.min(b.perCall, left);
+}
+
+export function checkScript(texts: string[], o: { persona?: Persona; source: string; cta: string; range: { min: number; max: number }; maxChars?: number }): Issue[] {
   const out: Issue[] = [];
   const body = texts.join(" ");
   const n = chars(body);
@@ -95,6 +159,15 @@ export function checkScript(texts: string[], o: { persona?: Persona; source: str
   const last = texts[texts.length - 1] ?? "";
   if (texts.length > 1 && !ENDING.test(last))
     out.push({ code: "end", msg: `마지막 줄 '${last}'이(가) 문장이 끝나지 않았어요. '~요/~다/~죠'로 끝나는 완결된 문장으로 마무리하세요` });
+  if (o.maxChars) {
+    const lim = lineLimit(o.maxChars);
+    const long = texts.filter((t) => chars(t) > lim);
+    if (long.length)
+      out.push({ code: "linelen", msg: `한 줄이 너무 길어요(${lim}자 넘음): ${long.slice(0, 3).map((t) => `'${t}'`).join(", ")}. 연결어미(~는데/~고/~면) 뒤에서 두 줄로 나누세요 — 한 줄 ${o.maxChars}자 안팎` });
+  }
+  const rep = repeatedLines(texts);
+  if (rep.length)
+    out.push({ code: "repeat", msg: `같은 말을 되풀이했어요: ${rep.slice(0, 3).map(([a, b]) => `${a}번째 '${texts[a - 1]}' ↔ ${b}번째 '${texts[b - 1]}'`).join(", ")}. 뒤 줄은 새 정보(다른 동작·장점)로 바꾸세요` });
   if (!o.cta.trim()) out.push({ code: "cta", msg: "댓글 안내가 없어요" });
   return out;
 }
