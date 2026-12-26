@@ -53,7 +53,7 @@ export async function renderVideo(
   const stream = canvas.captureStream(30);
   // 목소리를 켰을 때만 소리 트랙을 만든다. 끄면(기본) 소리 트랙이 아예 없는 무음 영상
   const ac = narration ? new AudioContext() : null;
-  await ac?.resume();
+  if (ac) await unlockAudio(ac);
   const dest = ac?.createMediaStreamDestination() ?? null;
   dest?.stream.getAudioTracks().forEach((tr) => stream.addTrack(tr));
 
@@ -101,6 +101,33 @@ export async function renderVideo(
  * 다음 화면 그리기 — 탭이 뒤로 가거나 화면이 꺼지면 requestAnimationFrame 이 멈춰 완성본 화면이 굳는다(소리만 흐름).
  * 그래서 워커 타이머(약 60번/초, 뒤 탭에서도 계속)로 돌리고, 워커를 못 만들면 requestAnimationFrame.
  */
+/**
+ * 소리 켜기 — 브라우저는 화면을 한 번도 누르지 않은 페이지(주소로 바로 열기·새로고침 후 자동 시작)에서
+ * AudioContext 를 막아 둔다. 그대로 기다리면 '자막 입히기 0%'에서 끝없이 멈추므로,
+ * 잠깐 기다려도 안 켜지면 화면에 안내를 띄우고 한 번 누르면 이어서 굽는다.
+ */
+export async function unlockAudio(ac: AudioContext): Promise<void> {
+  const tryResume = () => ac.resume().catch(() => {});
+  await Promise.race([tryResume(), new Promise((r) => setTimeout(r, 1500))]);
+  if (ac.state === "running" || typeof document === "undefined") return;
+  const note = document.createElement("div");
+  note.textContent = "화면을 한 번 눌러 주세요 — 목소리를 넣으려면 브라우저가 한 번 눌러 주는 것이 필요해요";
+  note.setAttribute("role", "alert");
+  note.style.cssText =
+    "position:fixed;left:50%;top:24px;transform:translateX(-50%);z-index:99999;background:#2563eb;color:#fff;padding:14px 22px;border-radius:12px;font-size:16px;font-weight:700;box-shadow:0 6px 24px rgba(0,0,0,.2);cursor:pointer";
+  document.body.appendChild(note);
+  await new Promise<void>((resolve) => {
+    const go = async () => {
+      await tryResume();
+      if (ac.state !== "running") return;
+      ["pointerdown", "keydown", "touchstart"].forEach((e) => window.removeEventListener(e, go, true));
+      note.remove();
+      resolve();
+    };
+    ["pointerdown", "keydown", "touchstart"].forEach((e) => window.addEventListener(e, go, true));
+  });
+}
+
 let ticker: Worker | null | undefined;
 const waiting: (() => void)[] = [];
 export function nextFrame(cb: () => void) {
@@ -162,7 +189,7 @@ export async function renderEdited(
   const layer = makeLayer();
   const stream = canvas.captureStream(30);
   const ac = new AudioContext();
-  await ac.resume();
+  await unlockAudio(ac);
   const dest = ac.createMediaStreamDestination();
   dest.stream.getAudioTracks().forEach((tr) => stream.addTrack(tr));
   // 소리 길을 끝까지 열어 둔다 — 목소리가 없는 구간에 녹음이 멈춰 소리 트랙이 영상보다 짧아지고 댓글 안내 끝이 잘리는 것을 막음 (들리지 않는 아주 작은 값)
