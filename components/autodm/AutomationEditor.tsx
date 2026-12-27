@@ -4,6 +4,7 @@ import { useState } from "react";
 import { LIMITS, type Account, type AutomationConfig } from "@/lib/autodm/types";
 import MediaPicker from "./MediaPicker";
 import PhonePreview from "./PhonePreview";
+import { useT } from "@/lib/lang";
 
 type Props = {
   accounts: Account[];
@@ -13,6 +14,7 @@ type Props = {
 
 /** 자동 DM 만들기·고치기 — 왼쪽 미리보기 + 오른쪽 설정 3칸 */
 export default function AutomationEditor({ accounts, initial, onDone }: Props) {
+  const t = useT();
   const [accountId, setAccountId] = useState(initial.accountId);
   const [name, setName] = useState(initial.name);
   const [c, setC] = useState<AutomationConfig>(initial.config);
@@ -34,7 +36,7 @@ export default function AutomationEditor({ accounts, initial, onDone }: Props) {
         body: JSON.stringify({ accountId, name, enabled, config }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "저장하지 못했어요.");
+      if (!res.ok) throw new Error(data.error || t("저장하지 못했어요.", "Couldn't save."));
       onDone(data.automation);
     } catch (e) {
       setError((e as Error).message);
@@ -47,10 +49,10 @@ export default function AutomationEditor({ accounts, initial, onDone }: Props) {
   return (
     <div>
       <div className="topbar">
-        <button type="button" className="btn btn-secondary btn-back" onClick={() => onDone(null)}>← 목록으로</button>
+        <button type="button" className="btn btn-secondary btn-back" onClick={() => onDone(null)}>{t("← 목록으로", "← Back")}</button>
       </div>
-      <h1>{initial.id ? "자동 DM 고치기" : "새 자동 DM 만들기"}</h1>
-      <p className="lead">고르고, 키워드 넣고, 보낼 말만 적으면 끝이에요.</p>
+      <h1>{initial.id ? t("자동 DM 고치기", "Edit auto DM") : t("새 자동 DM 만들기", "Create new auto DM")}</h1>
+      <p className="lead">{t("고르고, 키워드 넣고, 보낼 말만 적으면 끝이에요.", "Pick the post, choose which comments, and write the DM. That's it.")}</p>
       {error && <div className="notice notice-error" role="alert">{error}</div>}
 
       <div className="split">
@@ -61,12 +63,12 @@ export default function AutomationEditor({ accounts, initial, onDone }: Props) {
         <div>
           <section className="card stack">
             <div>
-              <label className="field-label" htmlFor="adm-name">이름 (나만 봐요)</label>
-              <input id="adm-name" type="text" value={name} maxLength={60} placeholder="예: 제품 정보 보내기" onChange={(e) => setName(e.target.value)} />
+              <label className="field-label" htmlFor="adm-name">{t("이름 (나만 봐요)", "Name (only you see this)")}</label>
+              <input id="adm-name" type="text" value={name} maxLength={60} placeholder={t("예: 제품 정보 보내기", "e.g. Send product link")} onChange={(e) => setName(e.target.value)} />
             </div>
             {accounts.length > 1 && (
               <div>
-                <label className="field-label" htmlFor="adm-acc">보낼 인스타 계정</label>
+                <label className="field-label" htmlFor="adm-acc">{t("보낼 인스타 계정", "Instagram account")}</label>
                 <select id="adm-acc" value={accountId} onChange={(e) => { set({ mediaIds: [] }); setAccountId(e.target.value); }}>
                   {accounts.map((a) => <option key={a.id} value={a.id}>@{a.username}</option>)}
                 </select>
@@ -76,67 +78,67 @@ export default function AutomationEditor({ accounts, initial, onDone }: Props) {
 
           <section className="card">
             <span className="eyebrow">1</span>
-            <h2>어떤 게시물 댓글에 보낼까요?</h2>
+            <h2>{t("어떤 게시물 댓글에 보낼까요?", "Which post's comments?")}</h2>
             <div className="seg seg-big" role="radiogroup">
-              {([["next", "다음 올릴 게시물"], ["specific", "고른 게시물만"], ["all", "모든 게시물"]] as const).map(([v, label]) => (
+              {([["next", t("다음 올릴 게시물", "Next post")], ["specific", t("고른 게시물만", "Selected posts")], ["all", t("모든 게시물", "All posts")]] as const).map(([v, label]) => (
                 <button key={v} type="button" role="radio" aria-checked={c.postScope === v} className={c.postScope === v ? "on" : ""} onClick={() => set({ postScope: v })}>
                   {label}
                 </button>
               ))}
             </div>
             {c.postScope === "specific" && account && <MediaPicker accountId={account.id} value={c.mediaIds} onChange={(v) => set({ mediaIds: v })} />}
-            {c.postScope === "all" && <p className="small muted" style={{ margin: 0 }}>앞으로 올릴 게시물·릴스까지 전부 적용돼요.</p>}
+            {c.postScope === "all" && <p className="small muted" style={{ margin: 0 }}>{t("앞으로 올릴 게시물·릴스까지 전부 적용돼요.", "Applies to every post and reel, including future ones.")}</p>}
             {c.postScope === "next" && (
               <p className="small muted" style={{ margin: 0 }}>
-                게시물 올리기 전에 미리 켜 두세요. 켠 뒤 처음 올리는 게시물·릴스에 자동으로 붙고, 그다음부터는 그 게시물 댓글에만 보내요.
+                {t("게시물 올리기 전에 미리 켜 두세요. 켠 뒤 처음 올리는 게시물·릴스에 자동으로 붙고, 그다음부터는 그 게시물 댓글에만 보내요.", "Turn it on before you publish. It attaches to the first post or reel you publish after that, and replies only to that post's comments.")}
               </p>
             )}
             {c.postScope === "specific" && initial.config.boundAt && (
-              <p className="small muted" style={{ margin: "8px 0 0" }}>'다음 올릴 게시물'로 켜 두었던 자동 DM이 새로 올린 게시물에 붙었어요.</p>
+              <p className="small muted" style={{ margin: "8px 0 0" }}>{t("'다음 올릴 게시물'로 켜 두었던 자동 DM이 새로 올린 게시물에 붙었어요.", "This 'next post' automation is now attached to your newly published post.")}</p>
             )}
           </section>
 
           <section className="card stack">
             <div>
               <span className="eyebrow">2</span>
-              <h2 style={{ marginBottom: 8 }}>어떤 댓글에 보낼까요?</h2>
-              <div className="seg seg-big" role="radiogroup" aria-label="어떤 댓글에 보낼지">
-                {([["any", "아무 댓글이나"], ["keywords", "키워드 댓글만"]] as const).map(([v, label]) => (
+              <h2 style={{ marginBottom: 8 }}>{t("어떤 댓글에 보낼까요?", "Which comments?")}</h2>
+              <div className="seg seg-big" role="radiogroup" aria-label={t("어떤 댓글에 보낼지", "Which comments")}>
+                {([["any", t("아무 댓글이나", "Any comment")], ["keywords", t("키워드 댓글만", "Keyword comments only")]] as const).map(([v, label]) => (
                   <button key={v} type="button" role="radio" aria-checked={c.matchMode === v} className={c.matchMode === v ? "on" : ""} onClick={() => set({ matchMode: v })}>
                     {label}
                   </button>
                 ))}
               </div>
               {c.matchMode === "any" ? (
-                <p className="small muted" style={{ margin: "6px 0 0" }}>어떤 댓글이 달려도 전부 DM을 보내요. 이모지 하나만 달아도 보내요.</p>
+                <p className="small muted" style={{ margin: "6px 0 0" }}>{t("어떤 댓글이 달려도 전부 DM을 보내요. 이모지 하나만 달아도 보내요.", "Every comment gets a DM — even a single emoji.")}</p>
               ) : (
                 <>
-                  <label className="field-label" htmlFor="adm-kw" style={{ marginTop: 12 }}>키워드 (여러 개는 쉼표로)</label>
-                  <input id="adm-kw" type="text" value={keywords} placeholder="예: 나도, 정보, 링크" onChange={(e) => setKeywords(e.target.value)} />
-                  <p className="small muted" style={{ margin: "6px 0 0" }}>댓글에 키워드가 들어 있기만 하면 돼요. 띄어쓰기·영문 대소문자는 상관없어요.</p>
+                  <label className="field-label" htmlFor="adm-kw" style={{ marginTop: 12 }}>{t("키워드 (여러 개는 쉼표로)", "Keywords (separate with commas)")}</label>
+                  <input id="adm-kw" type="text" value={keywords} placeholder={t("예: 나도, 정보, 링크", "e.g. link, info, me")} onChange={(e) => setKeywords(e.target.value)} />
+                  <p className="small muted" style={{ margin: "6px 0 0" }}>{t("댓글에 키워드가 들어 있기만 하면 돼요. 띄어쓰기·영문 대소문자는 상관없어요.", "A comment matches if it contains a keyword. Spaces and letter case don't matter.")}</p>
                 </>
               )}
             </div>
             <div>
-              <label className="field-label" htmlFor="adm-reply">댓글에 다는 공개 답글 (선택 — 비우면 안 달아요)</label>
-              <input id="adm-reply" type="text" value={c.reply} maxLength={LIMITS.reply} placeholder="예: DM으로 보내드렸어요!" onChange={(e) => set({ reply: e.target.value })} />
+              <label className="field-label" htmlFor="adm-reply">{t("댓글에 다는 공개 답글 (선택 — 비우면 안 달아요)", "Public reply to the comment (optional — leave empty to skip)")}</label>
+              <input id="adm-reply" type="text" value={c.reply} maxLength={LIMITS.reply} placeholder={t("예: DM으로 보내드렸어요!", "e.g. Sent you a DM!")} onChange={(e) => set({ reply: e.target.value })} />
             </div>
           </section>
 
           <section className="card stack">
             <div>
               <span className="eyebrow">3</span>
-              <h2 style={{ marginBottom: 8 }}>보낼 DM</h2>
-              <label className="field-label" htmlFor="adm-dm">DM 내용 ({c.dmText.length}/{LIMITS.dmText})</label>
-              <textarea id="adm-dm" value={c.dmText} rows={5} maxLength={LIMITS.dmText} placeholder={"예: 댓글 남겨 주셔서 감사해요!\n아래 버튼을 눌러 제품 정보를 확인해 보세요 👇"} onChange={(e) => set({ dmText: e.target.value })} />
+              <h2 style={{ marginBottom: 8 }}>{t("보낼 DM", "Direct message to send")}</h2>
+              <label className="field-label" htmlFor="adm-dm">{t("DM 내용", "Message")} ({c.dmText.length}/{LIMITS.dmText})</label>
+              <textarea id="adm-dm" value={c.dmText} rows={5} maxLength={LIMITS.dmText} placeholder={t("예: 댓글 남겨 주셔서 감사해요!\n아래 버튼을 눌러 제품 정보를 확인해 보세요 👇", "e.g. Thanks for your comment!\nTap the button below to see the product 👇")} onChange={(e) => set({ dmText: e.target.value })} />
             </div>
             <div className="duo-tight adm-btn-fields">
               <div>
-                <label className="field-label" htmlFor="adm-bt">링크 버튼 이름 (선택)</label>
-                <input id="adm-bt" type="text" value={c.buttonTitle} maxLength={LIMITS.buttonTitle} placeholder="예: 제품 정보 보기" onChange={(e) => set({ buttonTitle: e.target.value })} />
+                <label className="field-label" htmlFor="adm-bt">{t("링크 버튼 이름 (선택)", "Link button label (optional)")}</label>
+                <input id="adm-bt" type="text" value={c.buttonTitle} maxLength={LIMITS.buttonTitle} placeholder={t("예: 제품 정보 보기", "e.g. View product")} onChange={(e) => set({ buttonTitle: e.target.value })} />
               </div>
               <div>
-                <label className="field-label" htmlFor="adm-bu">링크 주소</label>
+                <label className="field-label" htmlFor="adm-bu">{t("링크 주소", "Link URL")}</label>
                 <input id="adm-bu" type="url" value={c.buttonUrl} placeholder="https://" onChange={(e) => set({ buttonUrl: e.target.value })} />
               </div>
             </div>
@@ -146,9 +148,9 @@ export default function AutomationEditor({ accounts, initial, onDone }: Props) {
 
       <div className="approve-bar">
         <div className="inner adm-save-bar">
-          <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => save(false)}>꺼 둔 채로 저장</button>
+          <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => save(false)}>{t("꺼 둔 채로 저장", "Save (off)")}</button>
           <button type="button" className="btn btn-primary btn-huge" disabled={busy} onClick={() => save(true)}>
-            {busy ? "저장하는 중…" : "저장하고 켜기"}
+            {busy ? t("저장하는 중…", "Saving…") : t("저장하고 켜기", "Save and turn on")}
           </button>
         </div>
       </div>

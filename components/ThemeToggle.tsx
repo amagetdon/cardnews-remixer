@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useT } from "@/lib/lang";
 
 const KEY = "theme";
 
@@ -13,6 +14,7 @@ function current(): "light" | "dark" {
 
 /** 오른쪽 위 밝게/어둡게 전환 버튼. 고른 값은 이 브라우저에 기억한다 */
 export default function ThemeToggle() {
+  const t = useT();
   const [theme, setTheme] = useState<"light" | "dark" | null>(null);
 
   useEffect(() => {
@@ -53,7 +55,7 @@ export default function ThemeToggle() {
           <path d="M20.5 14.6A8.5 8.5 0 0 1 9.4 3.5a8.5 8.5 0 1 0 11.1 11.1Z" fill="currentColor" />
         </svg>
       )}
-      <span>{theme === null ? "" : dark ? "밝게" : "어둡게"}</span>
+      <span>{theme === null ? "" : dark ? t("밝게", "Light") : t("어둡게", "Dark")}</span>
     </button>
   );
 }

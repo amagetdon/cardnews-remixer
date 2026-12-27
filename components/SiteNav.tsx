@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type MouseEvent } from "react";
+import { useLang } from "@/lib/lang";
 
 const TABS = [
   { href: "/", label: "사진 콘텐츠 만들기" },
@@ -18,6 +19,8 @@ const VIDEO_TABS = [
 ];
 // 자동 DM 쪽 탭
 const AUTODM_TABS = [{ href: "/autodm", label: "자동 DM" }];
+// 영어 화면(자동 DM 검수 녹화용)에서 쓰는 메뉴 이름
+const EN: Record<string, string> = { "사진 만들기": "Photos", "영상 만들기": "Videos", "자동 DM": "Auto DM", "내 페이지": "My page", "사진 콘텐츠 만들기": "Create photo content", "영상 콘텐츠 만들기": "Create video content", "인기 게시물": "Trending posts", "디자인 템플릿": "Templates", "페르소나 설정": "Personas" };
 /** 돈작가 스튜디오 — 맨 위 큰 갈래: 사진 만들기 / 영상 만들기 / 자동 DM / 내 페이지(링크 모음)
  *  자동 DM 은 관리자 화면에서 켠 경우에만 보인다 (/api/autodm/visible) */
 const MODES = [
@@ -47,6 +50,8 @@ export const DIRTY_ATTR = "data-unsaved";
  */
 export default function SiteNav() {
   const path = usePathname();
+  const en = useLang() === "en";
+  const L = (s: string) => (en ? EN[s] ?? s : s);
   const [showAutodm, setShowAutodm] = useState(false);
 
   useEffect(() => {
@@ -98,7 +103,7 @@ export default function SiteNav() {
           aria-current={mode === m.key ? "page" : undefined}
           onClick={(e) => guard(e, m.href)}
         >
-          {m.label}
+          {L(m.label)}
         </Link>
       ))}
     </nav>
@@ -114,7 +119,7 @@ export default function SiteNav() {
             aria-current={on ? "page" : undefined}
             onClick={(e) => guard(e, t.href)}
           >
-            {t.label}
+            {L(t.label)}
           </Link>
         );
       })}
