@@ -87,3 +87,7 @@
 .adm-line { display: flex; gap: 8px; align-items: center; }
 .adm-line input { flex: 1; min-width: 0; }
 .adm-admin-link { display: inline-block; margin: -14px 0 20px; font-weight: 700; color: var(--primary); }
+
+.adm-title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.adm-title-row h1 { margin-bottom: 0; }
+.adm-lang { flex: none; }

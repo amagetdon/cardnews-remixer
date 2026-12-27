@@ -2,9 +2,11 @@
 
 import { useEffect, useState } from "react";
 import type { Media } from "@/lib/autodm/types";
+import { useT } from "@/lib/lang";
 
 /** 내 인스타 게시물 격자에서 고르기 (여러 개 가능) */
 export default function MediaPicker({ accountId, value, onChange }: { accountId: string; value: string[]; onChange: (v: string[]) => void }) {
+  const t = useT();
   const [items, setItems] = useState<Media[] | null>(null);
   const [next, setNext] = useState<string | undefined>();
   const [error, setError] = useState<string | null>(null);
@@ -16,7 +18,7 @@ export default function MediaPicker({ accountId, value, onChange }: { accountId:
     try {
       const res = await fetch(`/api/autodm/media?account=${accountId}${after ? `&after=${after}` : ""}`);
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "게시물을 불러오지 못했어요.");
+      if (!res.ok) throw new Error(data.error || t("게시물을 불러오지 못했어요.", "Couldn't load posts."));
       setItems((old) => [...(after ? old ?? [] : []), ...data.items]);
       setNext(data.next);
     } catch (e) {
@@ -34,7 +36,7 @@ export default function MediaPicker({ accountId, value, onChange }: { accountId:
 
   if (error) return <div className="notice notice-error">{error}</div>;
   if (!items) return <div className="adm-media-loading"><div className="spinner" /></div>;
-  if (!items.length) return <p className="muted">아직 올린 게시물이 없어요. &apos;다음에 올릴 게시물&apos;을 골라 보세요.</p>;
+  if (!items.length) return <p className="muted">{t("아직 올린 게시물이 없어요. '다음 올릴 게시물'을 골라 보세요.", "No posts yet. Choose 'Next post' instead.")}</p>;
 
   return (
     <div>
@@ -47,9 +49,9 @@ export default function MediaPicker({ accountId, value, onChange }: { accountId:
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={m.thumb} alt="" loading="lazy" />
               ) : (
-                <span className="adm-media-noimg">{m.mediaType === "VIDEO" ? "릴스" : "게시물"}</span>
+                <span className="adm-media-noimg">{m.mediaType === "VIDEO" ? t("릴스", "Reel") : t("게시물", "Post")}</span>
               )}
-              {m.mediaType === "VIDEO" && <span className="adm-media-kind">릴스</span>}
+              {m.mediaType === "VIDEO" && <span className="adm-media-kind">{t("릴스", "Reel")}</span>}
               {on && <span className="adm-media-check">✓</span>}
             </button>
           );
@@ -57,10 +59,10 @@ export default function MediaPicker({ accountId, value, onChange }: { accountId:
       </div>
       {next && (
         <button type="button" className="btn btn-secondary btn-block" style={{ marginTop: 12 }} onClick={() => load(next)} disabled={busy}>
-          {busy ? "불러오는 중…" : "게시물 더 보기"}
+          {busy ? t("불러오는 중…", "Loading…") : t("게시물 더 보기", "Load more posts")}
         </button>
       )}
-      <p className="small muted" style={{ margin: "10px 0 0" }}>{value.length ? `${value.length}개 골랐어요` : "게시물을 눌러서 골라 주세요"}</p>
+      <p className="small muted" style={{ margin: "10px 0 0" }}>{value.length ? t(`${value.length}개 골랐어요`, `${value.length} selected`) : t("게시물을 눌러서 골라 주세요", "Tap posts to select them")}</p>
     </div>
   );
 }
