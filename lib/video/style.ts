@@ -61,6 +61,8 @@ export type VideoTemplate = {
   id: string;
   name: string;
   builtin?: boolean;
+  /** 2 = 상단 카피 기본 크기를 80 으로 올린 뒤에 저장한 템플릿 */
+  hookV?: number;
   hook: TextStyle;
   sub: TextStyle;
   cta: TextStyle;
@@ -69,6 +71,11 @@ export type VideoTemplate = {
   adFont?: string;
 };
 
+/** 상단 카피 기본 크기 — 모든 템플릿 공통 (px, 1080×1920 기준). 한 줄이 넘치면 그릴 때 알아서 조금 줄인다 */
+export const HOOK_SIZE = 80;
+/** 예전 기본 크기들 — 저장해 둔 내 템플릿이 이 값 그대로면(손대지 않음) 새 기본으로 올린다 */
+const OLD_HOOK_SIZES = [56, 58, 60, 64, 68, 70, 72];
+
 const WM: WatermarkStyle = { on: true, font: "pretendard", size: 30, color: "#ffffff", opacity: 0.6, x: "center", y: 0.775 };
 
 export const VIDEO_TEMPLATES: VideoTemplate[] = [
@@ -76,7 +83,7 @@ export const VIDEO_TEMPLATES: VideoTemplate[] = [
     id: "v-clean",
     name: "클린 화이트",
     builtin: true,
-    hook: { font: "pretendard", weight: 800, size: 64, color: "#ffffff", accent: "#FFE14D", mode: "outline", bg: "#000000", y: 0.178 },
+    hook: { font: "pretendard", weight: 800, size: HOOK_SIZE, color: "#ffffff", accent: "#FFE14D", mode: "outline", bg: "#000000", y: 0.178 },
     sub: { font: "pretendard", weight: 800, size: 50, color: "#ffffff", mode: "outline", bg: "#000000", y: 0.74 },
     cta: { font: "pretendard", weight: 800, size: 54, color: "#FFE14D", mode: "outline", bg: "#000000", y: 0.74 },
     wm: WM,
@@ -85,7 +92,7 @@ export const VIDEO_TEMPLATES: VideoTemplate[] = [
     id: "v-blackbox",
     name: "블랙 박스",
     builtin: true,
-    hook: { font: "pretendard", weight: 800, size: 58, color: "#ffffff", accent: "#7CF7C8", mode: "box", bg: "rgba(0,0,0,0.78)", y: 0.178 },
+    hook: { font: "pretendard", weight: 800, size: HOOK_SIZE, color: "#ffffff", accent: "#7CF7C8", mode: "box", bg: "rgba(0,0,0,0.78)", y: 0.178 },
     sub: { font: "pretendard", weight: 700, size: 46, color: "#ffffff", mode: "box", bg: "rgba(0,0,0,0.7)", y: 0.74 },
     cta: { font: "pretendard", weight: 800, size: 50, color: "#111111", mode: "box", bg: "#7CF7C8", y: 0.74 },
     wm: { ...WM, opacity: 0.55 },
@@ -94,7 +101,7 @@ export const VIDEO_TEMPLATES: VideoTemplate[] = [
     id: "v-yellow",
     name: "노랑 하이라이트",
     builtin: true,
-    hook: { font: "gmarket", weight: 400, size: 60, color: "#111111", accent: "#111111", mode: "box", bg: "#FFE14D", y: 0.178 },
+    hook: { font: "gmarket", weight: 400, size: HOOK_SIZE, color: "#111111", accent: "#111111", mode: "box", bg: "#FFE14D", y: 0.178 },
     sub: { font: "pretendard", weight: 800, size: 50, color: "#ffffff", mode: "outline", bg: "#000000", y: 0.74 },
     cta: { font: "gmarket", weight: 400, size: 52, color: "#111111", mode: "box", bg: "#FFE14D", y: 0.74 },
     wm: { ...WM, font: "gmarket" },
@@ -103,7 +110,7 @@ export const VIDEO_TEMPLATES: VideoTemplate[] = [
     id: "v-jua",
     name: "둥근 귀염",
     builtin: true,
-    hook: { font: "jua", weight: 400, size: 70, color: "#ffffff", accent: "#FF8FB8", mode: "outline", bg: "#3a1e2b", y: 0.178 },
+    hook: { font: "jua", weight: 400, size: HOOK_SIZE, color: "#ffffff", accent: "#FF8FB8", mode: "outline", bg: "#3a1e2b", y: 0.178 },
     sub: { font: "jua", weight: 400, size: 54, color: "#ffffff", mode: "outline", bg: "#3a1e2b", y: 0.74 },
     cta: { font: "jua", weight: 400, size: 58, color: "#FF8FB8", mode: "outline", bg: "#3a1e2b", y: 0.74 },
     wm: { ...WM, font: "jua", size: 32 },
@@ -112,7 +119,7 @@ export const VIDEO_TEMPLATES: VideoTemplate[] = [
     id: "v-news",
     name: "뉴스 자막",
     builtin: true,
-    hook: { font: "pretendard", weight: 900, size: 58, color: "#ffffff", accent: "#ffffff", mode: "box", bg: "#E0262B", y: 0.178 },
+    hook: { font: "pretendard", weight: 900, size: HOOK_SIZE, color: "#ffffff", accent: "#ffffff", mode: "box", bg: "#E0262B", y: 0.178 },
     sub: { font: "pretendard", weight: 700, size: 46, color: "#ffffff", mode: "box", bg: "rgba(10,20,40,0.82)", y: 0.74 },
     cta: { font: "pretendard", weight: 800, size: 50, color: "#ffffff", mode: "box", bg: "#E0262B", y: 0.74 },
     wm: { ...WM, x: "left", opacity: 0.7 },
@@ -121,7 +128,7 @@ export const VIDEO_TEMPLATES: VideoTemplate[] = [
     id: "v-shadow",
     name: "미니멀 그림자",
     builtin: true,
-    hook: { font: "pretendard", weight: 700, size: 56, color: "#ffffff", accent: "#ffffff", mode: "shadow", bg: "#000000", y: 0.178 },
+    hook: { font: "pretendard", weight: 700, size: HOOK_SIZE, color: "#ffffff", accent: "#ffffff", mode: "shadow", bg: "#000000", y: 0.178 },
     sub: { font: "pretendard", weight: 600, size: 44, color: "#ffffff", mode: "shadow", bg: "#000000", y: 0.74 },
     cta: { font: "pretendard", weight: 800, size: 48, color: "#ffffff", mode: "shadow", bg: "#000000", y: 0.74 },
     wm: { ...WM, size: 26, opacity: 0.5 },
@@ -130,7 +137,7 @@ export const VIDEO_TEMPLATES: VideoTemplate[] = [
     id: "v-dohyeon",
     name: "굵은 간판",
     builtin: true,
-    hook: { font: "dohyeon", weight: 400, size: 72, color: "#ffffff", accent: "#D6FF3A", mode: "outline", bg: "#000000", y: 0.178 },
+    hook: { font: "dohyeon", weight: 400, size: HOOK_SIZE, color: "#ffffff", accent: "#D6FF3A", mode: "outline", bg: "#000000", y: 0.178 },
     sub: { font: "dohyeon", weight: 400, size: 52, color: "#ffffff", mode: "outline", bg: "#000000", y: 0.74 },
     cta: { font: "dohyeon", weight: 400, size: 56, color: "#D6FF3A", mode: "outline", bg: "#000000", y: 0.74 },
     wm: { ...WM, font: "dohyeon" },
@@ -141,7 +148,7 @@ export const VIDEO_TEMPLATES: VideoTemplate[] = [
     id: "v-zipkok",
     name: "집콕 스타일",
     builtin: true,
-    hook: { font: "KCCGanpan", weight: 400, size: 68, color: "#ffffff", accent: "#ffffff", mode: "outline", bg: "#000000", y: 0.178, stroke: 0.14 },
+    hook: { font: "KCCGanpan", weight: 400, size: HOOK_SIZE, color: "#ffffff", accent: "#ffffff", mode: "outline", bg: "#000000", y: 0.178, stroke: 0.14 },
     sub: { font: "KCCGanpan", weight: 400, size: 58, color: "#ffffff", mode: "outline", bg: "#000000", y: 0.74, stroke: 0.14 },
     cta: { font: "KCCGanpan", weight: 400, size: 60, color: "#ffffff", mode: "outline", bg: "#000000", y: 0.74, stroke: 0.14 },
     wm: { ...WM, font: "BMYEONSUNG", size: 32, opacity: 0.75 },
@@ -175,14 +182,14 @@ export function saveAd(a: AdStyle) {
 export function loadUserVideoTemplates(): VideoTemplate[] {
   try {
     const list = JSON.parse(localStorage.getItem(KEY) || "[]");
-    return Array.isArray(list) ? list.filter((t) => t && t.id && t.hook && t.sub && t.cta && t.wm).map(clampTemplate) : [];
+    return Array.isArray(list) ? list.filter((t) => t && t.id && t.hook && t.sub && t.cta && t.wm).map((t) => clampTemplate(!t.hookV && OLD_HOOK_SIZES.includes(t.hook.size) ? { ...t, hook: { ...t.hook, size: HOOK_SIZE } } : t)) : [];
   } catch {
     return [];
   }
 }
 export function saveUserVideoTemplates(list: VideoTemplate[]) {
   try {
-    localStorage.setItem(KEY, JSON.stringify(list.filter((t) => !t.builtin)));
+    localStorage.setItem(KEY, JSON.stringify(list.filter((t) => !t.builtin).map((t) => ({ ...t, hookV: 2 }))));
   } catch {}
 }
 export function allVideoTemplates(): VideoTemplate[] {
@@ -232,7 +239,7 @@ export async function prefillWatermark(): Promise<string> {
 }
 
 /** 크기 범위 */
-export const SIZE_RANGE = { hook: [40, 88], sub: [34, 68], cta: [36, 72], wm: [20, 48] } as const;
+export const SIZE_RANGE = { hook: [40, 110], sub: [34, 68], cta: [36, 72], wm: [20, 48] } as const;
 
 /** 자리·크기를 안전 영역 안으로 */
 export function clampTemplate(t: VideoTemplate): VideoTemplate {
@@ -282,10 +289,25 @@ export function measurerFor(s: TextStyle): Measure {
   };
 }
 
+/** 상단 카피가 폭을 넘으면 들어갈 때까지 크기를 줄인다 — 첫 줄이 두 줄로 꺾이면 둘째 줄(강조 줄)이 사라지기 때문 */
+function fitHook(ctx: CanvasRenderingContext2D, text: string | string[], s: TextStyle): TextStyle {
+  const list = (Array.isArray(text) ? text : [text]).filter((x) => x && x.trim());
+  const ok = (t: TextStyle) => {
+    ctx.font = fontOf(t);
+    const w = lineMaxW(t);
+    if (list.length > 1) return list.slice(0, 2).every((l) => ctx.measureText(l).width <= w);
+    return layoutLines((x) => ctx.measureText(x).width, list, w, "top").join("").replace(/\s/g, "") === list.join("").replace(/\s/g, "");
+  };
+  let size = s.size;
+  while (size > 44 && !ok({ ...s, size })) size -= 2;
+  return size === s.size ? s : { ...s, size };
+}
+
 /**
  * 글 덩어리 그리기. anchor = "top"(y가 위쪽) | "bottom"(y가 아래쪽). 같은 스타일이면 줄 수만 같으면 크기·자리가 늘 같다.
  */
-export function drawStyledText(ctx: CanvasRenderingContext2D, text: string | string[], s: TextStyle, anchor: "top" | "bottom") {
+export function drawStyledText(ctx: CanvasRenderingContext2D, text: string | string[], s0: TextStyle, anchor: "top" | "bottom") {
+  const s = anchor === "top" ? fitHook(ctx, text, s0) : s0;
   ctx.font = fontOf(s);
   const lines = layoutLines((t) => ctx.measureText(t).width, text, lineMaxW(s), anchor);
   if (!lines.length) return;
