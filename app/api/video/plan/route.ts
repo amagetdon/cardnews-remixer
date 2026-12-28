@@ -37,7 +37,7 @@ export async function POST(req: Request) {
       cta: "",
       duration: base.duration,
       maxChars: Math.max(8, Math.min(24, Math.round(base.maxChars || 16))),
-      speed: Math.min(1.8, Math.max(0.8, Number(b.speed) || 1.4)),
+      speed: Math.min(1.8, Math.max(0.8, Number(b.speed) || 1.2)),
       vspeed: Math.min(1.5, Math.max(1, Number(b.vspeed) || 1.2)),
       slotText: slotsText(base.slots),
       direction: String(b.direction ?? "").slice(0, 800),

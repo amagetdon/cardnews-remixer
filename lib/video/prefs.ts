@@ -80,9 +80,13 @@ const savedOpt = (): SavedOpt => {
   if (!old.keyword) delete old.keyword; // 비어 있던 키워드는 새 기본값을 쓰게 둔다
   return old;
 };
+/** 기본 말 빠르기가 1.4배 → 1.2배로 바뀜 (speedV 3) — 예전 기본값 그대로 쓰던 사람만 새 기본으로, 직접 고른 빠르기는 그대로 */
+export const SPEED_V = 3;
+export const freshSpeed = (o: { speed?: number; speedV?: number }): number =>
+  !o.speed || ((o.speedV ?? 0) < SPEED_V && o.speed === 1.4) ? DEFAULT_SPEED : o.speed;
 export const loadVoiceChoice = () => {
   const o = savedOpt();
-  return { voice: validVoice(o.voice), speed: (o.speedV && o.speed) || DEFAULT_SPEED };
+  return { voice: validVoice(o.voice), speed: freshSpeed(o) };
 };
 /** 목소리만 바꿔 저장 (다른 설정은 그대로). 목소리를 골랐으니 'AI 목소리 넣기'도 켠다 */
 export const saveVoiceChoice = (voice: string) => localStorage.setItem(OPT_KEY, JSON.stringify({ ...savedOpt(), voice, narration: true }));

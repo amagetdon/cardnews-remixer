@@ -28,16 +28,18 @@ export function withEnds(lines: { start: number; text: string; scene?: number }[
 
 /** 돈작가 목소리 — 돈작가 맥에서 Qwen3-TTS 로 읽는 무료 목소리. 실제 사람이 아니라 글로 설명해 만든 가상 목소리 (미리 듣기: public/voices) */
 export const OWN_VOICES = [
-  { id: "jia", label: "지아 · 밝고 친근한 여자" },
-  { id: "seoyeon", label: "서연 · 차분한 여자" },
-  { id: "haeun", label: "하은 · 발랄한 여자" },
-  { id: "mina", label: "민아 · 따뜻한 엄마 목소리" },
-  { id: "yuri", label: "유리 · 아나운서 여자" },
-  { id: "junho", label: "준호 · 활기찬 남자" },
-  { id: "doyun", label: "도윤 · 부드러운 남자" },
-  { id: "taesik", label: "태식 · 굵은 남자" },
+  { id: "jia", label: "지아 · 밝고 친근한 여자", base: 1.1 },
+  { id: "seoyeon", label: "서연 · 차분한 여자", base: 1.08 },
+  { id: "haeun", label: "하은 · 발랄한 여자", base: 1.15 },
+  { id: "mina", label: "민아 · 따뜻한 엄마 목소리", base: 1.15 },
+  { id: "yuri", label: "유리 · 아나운서 여자", base: 1.1 },
+  { id: "junho", label: "준호 · 활기찬 남자", base: 1.15 },
+  { id: "doyun", label: "도윤 · 부드러운 남자", base: 1 },
+  { id: "taesik", label: "태식 · 굵은 남자", base: 1.03 },
 ] as const;
 
+/** 목소리마다 원래 말하는 빠르기가 달라서, 가장 자연스럽게 들리는 빠르기를 1배로 맞추는 값 */
+export const voiceBase = (id: string): number => OWN_VOICES.find((v) => v.id === id)?.base ?? 1;
 export const voiceLabel = (id: string) => OWN_VOICES.find((v) => v.id === id)?.label ?? id;
 
 /** 소스 찾기 검색어 (한국어·중국어·영어) */

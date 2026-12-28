@@ -1,5 +1,6 @@
 import { ownSample } from "@/lib/video/own-voice";
-import { trimBreaths } from "@/lib/video/voice";
+import { voiceBase } from "@/lib/video/shared";
+import { louder, trimBreaths } from "@/lib/video/voice";
 
 let stopNow: (() => void) | null = null;
 let turn = 0;
@@ -22,7 +23,7 @@ export async function playVoice(voice: string, speed: number, onStart?: () => vo
     const bytes = await r.arrayBuffer();
     const buf = await ac.decodeAudioData(bytes);
     if (me !== turn) return;
-    const y = trimBreaths(buf.getChannelData(0), buf.sampleRate, speed);
+    const y = louder(trimBreaths(buf.getChannelData(0), buf.sampleRate, voiceBase(voice) * speed), undefined, buf.sampleRate);
     const nb = new AudioBuffer({ length: Math.max(1, y.length), sampleRate: buf.sampleRate, numberOfChannels: 1 });
     nb.copyToChannel(y as Float32Array<ArrayBuffer>, 0);
     const s = ac.createBufferSource();

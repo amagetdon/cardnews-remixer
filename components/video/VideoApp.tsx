@@ -14,11 +14,11 @@ import { breakKorean } from "@/lib/video/kbreak";
 import { planCuts, repeatedCuts, sceneWindows, type Cut } from "@/lib/video/shots";
 import { BREATH, DEFAULT_SPEED, DEFAULT_VSPEED, VSPEEDS, ctaPlayedFull, forSpeech, layout, louder, trimBreaths } from "@/lib/video/voice";
 import { groupLines, lineStarts } from "@/lib/video/sentence";
-import { DEFAULT_VOICE, OPT_KEY, OPT_KEY_OLD, editStyle, loadRefRhythm, rhythmMaxChars, rhythmPrompt, validVoice, type EditStyleId } from "@/lib/video/prefs";
+import { DEFAULT_VOICE, OPT_KEY, OPT_KEY_OLD, SPEED_V, editStyle, freshSpeed, loadRefRhythm, rhythmMaxChars, rhythmPrompt, validVoice, type EditStyleId } from "@/lib/video/prefs";
 import { CoverMaker, RefPick, StylePick, VoicePick } from "@/components/video/VideoExtras";
 import { allPersonas, lengthRange, loadPicked, savePicked, type Persona } from "@/lib/video/persona";
 import { HELPER_NAME, helperFetch, helperScore, helperSearch, helperShow, helperStatus } from "@/lib/video/helper";
-import { CTA_SECONDS, mixFound, rankFound, readableLines, type FoundVideo, type Line, type SearchTerms, type VideoPlan, voiceLabel } from "@/lib/video/shared";
+import { CTA_SECONDS, mixFound, rankFound, readableLines, type FoundVideo, type Line, type SearchTerms, type VideoPlan, voiceBase, voiceLabel } from "@/lib/video/shared";
 import {
   AD_OFF_NOTICE,
   AD_TEXTS,
@@ -82,7 +82,7 @@ const SEARCH: { key: string; label: string; langs: ("ko" | "zh" | "en")[]; url: 
   { key: "douyin", label: "도우인", langs: ["zh"], url: (q) => `https://www.douyin.com/search/${encodeURIComponent(q)}?type=video` },
 ];
 type Options = { keyword: string; voice: string; narration: boolean; ad: boolean; autoPick: boolean; clean: boolean; speed: number; style: EditStyleId; vspeed: number; speedV?: number; cn?: boolean };
-const DEFAULT_OPT: Options = { keyword: "나도", voice: DEFAULT_VOICE, narration: true, ad: true, autoPick: true, clean: true, speed: DEFAULT_SPEED, style: "basic", vspeed: DEFAULT_VSPEED, speedV: 2, cn: false };
+const DEFAULT_OPT: Options = { keyword: "나도", voice: DEFAULT_VOICE, narration: true, ad: true, autoPick: true, clean: true, speed: DEFAULT_SPEED, style: "basic", vspeed: DEFAULT_VSPEED, speedV: SPEED_V, cn: false };
 /** 자동으로 고르는 소스 수 */
 const AUTO_PICK = 4; // 소스 3~4개면 영상 하나 충분 (캡컷 자동컷 경험)
 /** 박힌 글자가 이보다 많으면(화면 넓이×시간 비율) '글자 많은 영상'으로 보고 뒤로 보낸다 */
@@ -181,11 +181,11 @@ export default function VideoApp() {
   useEffect(() => {
     try {
       const s = JSON.parse(localStorage.getItem(OPT_KEY) || "null");
-      // 빠르기 기본이 바뀜(목소리 1.2→1.4배, 영상 1.2배) — 예전 기본값 그대로 쓰던 사람은 새 기본으로
-      if (s && !s.speedV) {
-        if (!s.speed || s.speed === 1.2) s.speed = DEFAULT_SPEED;
-        s.vspeed = DEFAULT_VSPEED;
-        s.speedV = 2;
+      // 빠르기 기본이 바뀌면 예전 기본값 그대로 쓰던 사람만 새 기본으로
+      if (s && (s.speedV ?? 0) < SPEED_V) {
+        s.speed = freshSpeed(s);
+        if (!s.speedV) s.vspeed = DEFAULT_VSPEED;
+        s.speedV = SPEED_V;
         localStorage.setItem(OPT_KEY, JSON.stringify({ ...DEFAULT_OPT, ...s }));
       }
       if (s) setOpt({ ...DEFAULT_OPT, ...s, voice: validVoice(s.voice) });
@@ -403,10 +403,10 @@ export default function VideoApp() {
         const raw = audio.every(Boolean) ? await decodeClips(audio) : [];
         if (raw.length === sents.length + 1) {
           // ③ 앞뒤와 긴 쉼만 자르고(짧은 숨은 남김) 빠르기(설정)를 맞춘다 — 음 높이는 그대로
-          const speed = Math.min(1.8, Math.max(0.8, opt.speed || DEFAULT_SPEED));
+          const speed = voiceBase(opt.voice) * Math.min(1.8, Math.max(0.8, opt.speed || DEFAULT_SPEED));
           const inner: number[][] = [];
           const clips = raw.map((b, k) => {
-            const y = louder(trimBreaths(b.getChannelData(0), b.sampleRate, speed));
+            const y = louder(trimBreaths(b.getChannelData(0), b.sampleRate, speed), undefined, b.sampleRate);
             inner.push(sents[k] ? lineStarts(y, b.sampleRate, spoken.slice(sents[k].from, sents[k].to)) : [0]);
             const nb = new AudioBuffer({ length: Math.max(1, y.length), sampleRate: b.sampleRate, numberOfChannels: 1 });
             nb.copyToChannel(y as Float32Array<ArrayBuffer>, 0);
