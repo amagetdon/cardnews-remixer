@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { loadVoiceChoice, saveVoiceChoice } from "@/lib/video/prefs";
 import { playVoice, stopVoice } from "@/lib/video/play-voice";
-import { OWN_VOICES, VOICES, voiceLabel } from "@/lib/video/shared";
+import { OWN_VOICES, voiceLabel } from "@/lib/video/shared";
 import { DEFAULT_SPEED } from "@/lib/video/voice";
 
 /** 목소리 선택 — 듣고 누르면 영상 만들기 설정에 바로 저장된다 */
@@ -60,18 +60,14 @@ export default function VideoVoices() {
   return (
     <>
       <h1>목소리 선택</h1>
-      <p className="lead">영상에서 대본을 읽어 줄 목소리예요. 들어 보고 &apos;이 목소리 쓰기&apos;를 누르면 다음 영상부터 바로 써요.</p>
+      <p className="lead">영상에서 대본을 읽어 줄 목소리예요. 모두 무료예요. 들어 보고 &apos;이 목소리 쓰기&apos;를 누르면 다음 영상부터 바로 써요.</p>
       {cur && (
         <div className="notice">
           지금 쓰는 목소리: <b>{voiceLabel(cur)}</b> · <Link href="/video">영상 만들러 가기 →</Link>
         </div>
       )}
       {err && <div className="notice-error">{err}</div>}
-      <h2 className="vv-h">돈작가 목소리 (무료)</h2>
-      <div className="vv-grid">{OWN_VOICES.map(card)}</div>
-      <h2 className="vv-h">OpenAI 목소리 (내 키 사용)</h2>
-      <p className="hint">듣기를 눌러도 내 OpenAI 키로 조금 비용이 들어요.</p>
-      <div className="vv-grid">{VOICES.map(card)}</div>
+      <div className="vv-grid" style={{ marginTop: 20 }}>{OWN_VOICES.map(card)}</div>
     </>
   );
 }

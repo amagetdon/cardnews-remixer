@@ -38,23 +38,7 @@ export const OWN_VOICES = [
   { id: "taesik", label: "태식 · 굵은 남자" },
 ] as const;
 
-/** 목소리 (OpenAI TTS, 이용자 본인 키) */
-export const VOICES = [
-  { id: "coral", label: "코랄 · 밝은 여자" },
-  { id: "nova", label: "노바 · 차분한 여자" },
-  { id: "shimmer", label: "시머 · 부드러운 여자" },
-  { id: "sage", label: "세이지 · 또렷한 여자" },
-  { id: "marin", label: "마린 · 자연스러운 여자" },
-  { id: "ballad", label: "발라드 · 감성 남자" },
-  { id: "ash", label: "애시 · 남자" },
-  { id: "echo", label: "에코 · 낮은 남자" },
-  { id: "onyx", label: "오닉스 · 굵은 남자" },
-  { id: "verse", label: "버스 · 활기찬 남자" },
-  { id: "cedar", label: "시더 · 자연스러운 남자" },
-  { id: "alloy", label: "얼로이 · 중성" },
-] as const;
-export type VoiceId = (typeof VOICES)[number]["id"];
-export const voiceLabel = (id: string) => [...OWN_VOICES, ...VOICES].find((v) => v.id === id)?.label ?? id;
+export const voiceLabel = (id: string) => OWN_VOICES.find((v) => v.id === id)?.label ?? id;
 
 /** 소스 찾기 검색어 (한국어·중국어·영어) */
 export type SearchTerms = { product: string; ko: string[]; zh: string[]; en: string[]; tags?: string[] };

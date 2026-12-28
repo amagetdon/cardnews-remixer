@@ -21,7 +21,7 @@ type DmState = { ready: boolean; accounts: IgAccount[] } | null;
 /**
  * API 연결 — 기능마다 필요한 키·연결을 한 곳에서.
  * 모든 AI 요금은 각자 넣은 본인 키로만 나간다 (운영자 키 대납·무료 체험 없음).
- *  - OpenAI API 키: 사진 만들기(각색·AI 새 사진·글 채우기) + 영상 만들기(대본·목소리)
+ *  - OpenAI API 키: 사진 만들기(각색·AI 새 사진·글 채우기) + 영상 만들기(대본)
  *  - 인스타그램 계정 연결: 자동 DM (인스타 로그인으로 연결 — 키를 직접 넣지 않음)
  */
 export default function ConnectApp() {
