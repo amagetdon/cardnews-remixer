@@ -20,6 +20,7 @@ import { BREATH, DEFAULT_SPEED, DEFAULT_VSPEED, VSPEEDS, ctaPlayedFull, forSpeec
 import { groupLines, lineStarts } from "@/lib/video/sentence";
 import { DEFAULT_VOICE, OPT_KEY, OPT_KEY_OLD, SPEED_V, editStyle, freshSpeed, loadRefRhythm, rhythmMaxChars, rhythmPrompt, validVoice, type EditStyleId } from "@/lib/video/prefs";
 import { CoverMaker, RefPick, StylePick, VoicePick } from "@/components/video/VideoExtras";
+import PersonaFace from "./PersonaFace";
 import { allPersonas, lengthRange, loadPicked, savePicked, type Persona } from "@/lib/video/persona";
 import { HELPER_NAME, helperFetch, helperScore, helperSearch, helperShow, helperStatus } from "@/lib/video/helper";
 import { CTA_SECONDS, mixFound, rankFound, readableLines, type FoundVideo, type Line, type SearchTerms, type VideoPlan, OWN_VOICES, voiceBase, voiceLabel } from "@/lib/video/shared";
@@ -947,6 +948,7 @@ export default function VideoApp() {
       <span>AI 목소리: <b>{opt.narration ? voiceLabel(opt.voice) : "꺼짐"}</b></span>
       <Link href="/video/voices">목소리 바꾸기 →</Link>
     </p>
+    <PersonaPick />
     <details className="vd-more">
       <summary>설정 (한 번 정하면 계속 그대로)</summary>
       <div className="vd-opts">
@@ -997,7 +999,6 @@ export default function VideoApp() {
           </select>
         </label>
         <StylePick value={opt.style} onChange={(id) => setO({ style: id as EditStyleId })} />
-        <PersonaPick />
         <RefPick />
         <label className="vd-check">
           <input type="checkbox" checked={opt.narration} onChange={(e) => setO({ narration: e.target.checked })} /> AI 목소리 넣기 (원본 소리는 항상 빠지고 이 목소리만 들어가요. 끄면 소리 없는 영상)
@@ -1301,6 +1302,7 @@ export default function VideoApp() {
                       disabled={running || on}
                       onClick={() => make(url, { src: made.src, plan: x, boxes: made.boxes, duration: made.duration, frames: made.frames })}
                     >
+                      {x.persona && <PersonaFace p={allPersonas().find((q) => q.id === x.persona?.id) ?? x.persona} size={26} />}
                       {x.persona?.name ?? `대본 ${i + 1}`}
                       {i === 0 ? " · 추천" : ""}
                     </button>
@@ -1443,34 +1445,52 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
-/** 설정 — 각색하기에 쓸 대본 페르소나 고르기 (여러 개 고르면 동시에 쓰고 가장 잘 맞는 것을 고른다) */
+/** 각색하기에 쓸 대본 페르소나 — 지금 고른 것을 보여 주고 그 자리에서 바꾼다 (여러 개면 동시에 쓰고 가장 잘 맞는 것을 고른다) */
 function PersonaPick() {
   const [list, setList] = useState<Persona[]>([]);
   const [pick, setPick] = useState<string[]>([]);
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState(false);
   useEffect(() => {
     setList(allPersonas());
     setPick(loadPicked());
   }, []);
-  const toggle = (id: string) => {
-    const next = pick.includes(id) ? pick.filter((x) => x !== id) : [...pick, id];
-    if (!next.length) return; // 하나는 남겨 둔다
+  const set = (next: string[]) => {
+    setNote(!next.length); // 하나는 남겨 둔다
+    if (!next.length) return;
     setPick(next);
     savePicked(next);
   };
+  const on = list.filter((p) => pick.includes(p.id));
+  const all = list.length > 0 && on.length === list.length;
   return (
     <div className="vd-personas">
-      <span>
-        대본 페르소나 <Link href="/video/personas">페르소나 꾸미기 →</Link>
-      </span>
-      <div className="vt-tabs">
-        {list.map((p) => (
-          <button key={p.id} type="button" className={`btn btn-sm ${pick.includes(p.id) ? "btn-primary" : "btn-secondary"}`} aria-pressed={pick.includes(p.id)} onClick={() => toggle(p.id)} title={p.desc}>
-            {pick.includes(p.id) ? "✓ " : ""}
-            {p.name}
-          </button>
-        ))}
-      </div>
-      <p className="hint" style={{ margin: 0 }}>여러 개 고르면 페르소나마다 대본을 동시에 쓰고, 장면과 가장 잘 맞는 걸로 만들어요. 나머지는 완성 화면에서 바꿔 볼 수 있어요.</p>
+      <p className="vv-now">
+        <span className="vp-stack">{on.slice(0, 3).map((p) => <PersonaFace key={p.id} p={p} size={44} />)}</span>
+        <span>
+          대본 페르소나: <b>{!on.length ? "…" : on.length === 1 ? on[0].name : `${on[0].name} 외 ${on.length - 1}개`}</b>
+        </span>
+        <button type="button" className="link-btn" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "접기" : "페르소나 바꾸기 →"}</button>
+      </p>
+      {open && (
+        <div className="vp-picker">
+          <p className="hint">여러 개 고르면 페르소나마다 대본을 동시에 쓰고, 장면과 가장 잘 맞는 걸로 만들어요. 나머지는 완성 화면에서 바꿔 볼 수 있어요.</p>
+          <div className="vp-cards">
+            {list.map((p) => (
+              <button key={p.id} type="button" className={`vp-card ${pick.includes(p.id) ? "on" : ""}`} aria-pressed={pick.includes(p.id)} onClick={() => set(pick.includes(p.id) ? pick.filter((x) => x !== p.id) : [...pick, p.id])}>
+                <PersonaFace p={p} size={160} />
+                <b>{p.name}</b>
+                <small>{p.desc || "설명 없음"}</small>
+              </button>
+            ))}
+          </div>
+          {note && <p className="hint" role="alert">하나는 골라 둬야 해요.</p>}
+          <div className="vp-picker-foot">
+            <button type="button" className="btn btn-secondary btn-sm" disabled={all} onClick={() => set(list.map((p) => p.id))}>모두 고르기</button>
+            <Link className="btn btn-secondary btn-sm" href="/video/personas">페르소나 내용 수정</Link>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
