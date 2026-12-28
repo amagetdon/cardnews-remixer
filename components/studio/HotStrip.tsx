@@ -7,7 +7,7 @@ import type { ReelsData } from "@/lib/reels";
 
 type Item = { code: string; comments: number; cap: string };
 const fmt = (n: number) => (n >= 10000 ? `${(n / 10000).toFixed(1)}만` : n.toLocaleString("ko-KR"));
-const SHOW = 5;
+const SHOW = 12;
 
 /** 최근 한 달 댓글 많은 게시물. 모자라면 전체 기간에서 채운다 */
 function pick(kind: "photo" | "video", d: HotData & ReelsData): Item[] {
@@ -41,12 +41,14 @@ export default function HotStrip({ kind }: { kind: "photo" | "video" }) {
         <h2>요즘 댓글 많은 {kind === "video" ? "릴스" : "카드뉴스"}</h2>
         <Link href={kind === "video" ? "/video/hot" : "/hot"}>전체 보기</Link>
       </div>
-      <div className="strip-row">
-        {(items ?? Array.from({ length: SHOW }, () => null)).map((x, i) =>
+      {/* 오른쪽에서 왼쪽으로 계속 흐른다. 이어 보이게 같은 줄을 두 번 놓는다 (둘째 줄은 화면 읽기·탭 이동에서 뺌) */}
+      <div className="strip-view">
+      <div className={`strip-row${items ? " run" : ""}`} style={{ animationDuration: `${(items?.length ?? SHOW) * 5}s` }}>
+        {(items ? [...items, ...items] : Array.from({ length: SHOW }, () => null)).map((x, i) =>
           x ? (
-            <a key={x.code} className="strip-card" href={kind === "video" ? `/video?reel=${x.code}` : `/?url=${encodeURIComponent(`https://www.instagram.com/p/${x.code}/`)}`}>
+            <a key={i} aria-hidden={i >= items!.length || undefined} tabIndex={i >= items!.length ? -1 : undefined} className={`strip-card${i >= items!.length ? " strip-copy" : ""}`} href={kind === "video" ? `/video?reel=${x.code}` : `/?url=${encodeURIComponent(`https://www.instagram.com/p/${x.code}/`)}`}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={kind === "video" ? `/api/video/thumb/${x.code}` : `/api/hot/thumb/${x.code}`} alt={x.cap.slice(0, 40)} loading="lazy" />
+              <img src={kind === "video" ? `/api/video/thumb/${x.code}` : `/api/hot/thumb/${x.code}`} alt={x.cap.slice(0, 40)} draggable={false} />
               <span className="strip-num">댓글 {fmt(x.comments)}</span>
               <span className="strip-go">이걸로 만들기</span>
             </a>
@@ -54,6 +56,7 @@ export default function HotStrip({ kind }: { kind: "photo" | "video" }) {
             <div key={i} className="strip-card strip-wait" />
           ),
         )}
+      </div>
       </div>
     </section>
   );
