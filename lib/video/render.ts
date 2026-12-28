@@ -170,7 +170,8 @@ function seekTo(v: HTMLVideoElement, t: number): Promise<void> {
 export async function renderEdited(
   src: string,
   o: Overlay,
-  narration: { lines: Line[]; clips: AudioBuffer[] },
+  /** at: 소리 조각마다 시작 시각 (문장째 읽어 줄 수와 조각 수가 다를 때) */
+  narration: { lines: Line[]; clips: AudioBuffer[]; at?: number[] },
   cuts: { at: number; from: number }[],
   total: number,
   onProgress: (f: number) => void,
@@ -217,12 +218,12 @@ export async function renderEdited(
   await playOrWait(active, rec, ac);
   const t0 = ac.currentTime + 0.05;
   narration.clips.forEach((buf, i) => {
-    const l = narration.lines[i];
-    if (!l || !buf) return;
+    const at = narration.at ? narration.at[i] : narration.lines[i]?.start;
+    if (at === undefined || !buf) return;
     const s = ac.createBufferSource();
     s.buffer = buf;
     s.connect(dest);
-    s.start(t0 + l.start);
+    s.start(t0 + at);
   });
   let lastTick = performance.now();
   let stall = 0;

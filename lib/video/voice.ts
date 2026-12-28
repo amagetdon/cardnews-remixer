@@ -19,7 +19,8 @@ export const GAP = { line: 0.06, inner: 0.03, ctaTail: 0.4 };
 export function ctaPlayedFull(lastVoiceEnd: number, total: number, tail = GAP.ctaTail): boolean {
   return lastVoiceEnd >= total - tail - 0.25;
 }
-export const DEFAULT_SPEED = 1.4;
+/** 말 빠르기 기본 — 목소리마다 자연스러운 빠르기(shared.ts 의 base)를 1배로 보고 거기서 1.2배 */
+export const DEFAULT_SPEED = 1.2;
 /** 소스 영상 빠르기 (소리 없는 화면만 빨라진다) */
 export const DEFAULT_VSPEED = 1.2;
 export const VSPEEDS = [1.0, 1.1, 1.2, 1.3, 1.5];
@@ -96,35 +97,46 @@ export function tighten(x: Float32Array, rate: number, gap = GAP.inner): Float32
  * speed 1.2 = 1.2배 빠르게 = 길이는 1/1.2.
  */
 export function stretch(x: Float32Array, rate: number, speed: number): Float32Array {
-  if (Math.abs(speed - 1) < 0.01 || x.length < rate * 0.05) return x;
-  const N = Math.round(rate * 0.03); // 30ms 창
-  const Hs = Math.round(N / 2); // 합성 간격
-  const Ha = Math.round(Hs * speed); // 분석 간격
-  const tol = Math.round(rate * 0.008); // 이음 찾기 범위 ±8ms
+  if (Math.abs(speed - 1) < 0.01 || x.length < rate * 0.08) return x;
+  const N = Math.round(rate * 0.02) * 2; // 40ms 창 (낮은 남자 목소리도 떨림이 3번 넘게 들어가게)
+  const Hs = N / 2; // 합성 간격
+  const tol = Math.round(rate * 0.011); // 이음 찾기 범위 ±11ms — 90Hz 목소리 한 떨림을 다 덮어야 지지직거리지 않는다
+  const step = Math.max(1, Math.round(rate / 12000)); // 거칠게 찾은 뒤 한 샘플씩 다시
   const outLen = Math.floor(x.length / speed) + N;
   const out = new Float32Array(outLen);
   const norm = new Float32Array(outLen);
   const win = new Float32Array(N);
-  for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (N - 1));
+  for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * (i + 0.5)) / N);
+  /** ref 자리에서 이어질 소리와 p 자리 소리가 닮은 정도 (크기에 끌려가지 않게 나눠 준다) */
+  const like = (ref: number, p: number, st: number) => {
+    let c = 0;
+    let e = 1e-9;
+    for (let i = 0; i < N; i += st) {
+      c += x[ref + i] * x[p + i];
+      e += x[p + i] * x[p + i];
+    }
+    return c / Math.sqrt(e);
+  };
   let prev = 0; // 앞 조각의 입력 위치
   for (let k = 0, outPos = 0; outPos + N < outLen; k++, outPos += Hs) {
-    const nominal = Math.round(k * Ha);
-    if (nominal + N + tol >= x.length) break;
+    const nominal = Math.round(k * Hs * speed);
+    if (nominal + N >= x.length) break;
     let best = nominal;
-    if (k > 0) {
-      // 앞 조각이 자연스럽게 이어졌을 자리(prev+Hs)와 가장 닮은 곳을 nominal±tol 에서 찾는다
-      const ref = prev + Hs;
-      let bestC = -Infinity;
-      for (let d = -tol; d <= tol; d += 2) {
-        const p = nominal + d;
-        if (p < 0 || p + N >= x.length || ref + N >= x.length) continue;
-        let c = 0;
-        for (let i = 0; i < N; i += 4) c += x[ref + i] * x[p + i];
-        if (c > bestC) {
-          bestC = c;
-          best = p;
+    const ref = prev + Hs; // 앞 조각이 자연스럽게 이어졌을 자리
+    if (k > 0 && ref + N < x.length) {
+      const lo = Math.max(0, nominal - tol);
+      const hi = Math.min(x.length - N, nominal + tol);
+      let c0 = -Infinity;
+      const scan = (a: number, b: number, d: number, st: number) => {
+        c0 = -Infinity;
+        for (let p = Math.max(lo, a); p <= Math.min(hi, b); p += d) {
+          const c = like(ref, p, st);
+          if (c > c0) [c0, best] = [c, p];
         }
-      }
+      };
+      scan(lo, hi, step, step);
+      const m = best;
+      scan(m - step, m + step, 1, step);
     }
     for (let i = 0; i < N; i++) {
       out[outPos + i] += x[best + i] * win[i];
@@ -133,9 +145,9 @@ export function stretch(x: Float32Array, rate: number, speed: number): Float32Ar
     prev = best;
   }
   let end = outLen;
-  while (end > 0 && norm[end - 1] < 1e-3) end--;
+  while (end > 0 && norm[end - 1] < 1e-7) end--;
   const res = new Float32Array(end);
-  for (let i = 0; i < end; i++) res[i] = norm[i] > 1e-3 ? out[i] / norm[i] : 0;
+  for (let i = 0; i < end; i++) res[i] = norm[i] > 1e-7 ? out[i] / norm[i] : 0;
   return res;
 }
 
@@ -144,20 +156,70 @@ export function polish(x: Float32Array, rate: number, speed = DEFAULT_SPEED): Fl
   return tighten(stretch(tighten(x, rate), rate, speed), rate);
 }
 
+/** 문장을 통째로 읽은 소리에서 이만큼 넘게 비면 자른다 / 자른 뒤 남기는 숨 (문장 안, 문장 사이) */
+export const BREATH = { over: 0.16, keep: 0.1, between: 0.12 };
+
 /**
- * 줄마다 소리 크기를 릴스에 맞게 키운다 — 말하는 부분의 평균 크기를 같은 값(-15dB)으로, 튀는 소리는 부드럽게 눌러 깨지지 않게.
+ * 문장 다듬기 — 앞뒤 빈 곳과 긴 쉼만 자르고 말은 그대로 둔다. 쉼은 아예 없애지 않고 원래 숨소리를 조금 남긴다(뚝뚝 끊겨 들리지 않게).
  */
-export function louder(x: Float32Array, target = 0.178): Float32Array {
-  let sum = 0,
+export function trimBreaths(x: Float32Array, rate: number, speed = 1): Float32Array {
+  const y = stretch(x, rate, speed);
+  const ch = voicedChunks(y, rate, { ratio: 0.02, minSilence: BREATH.over, pad: BREATH.keep / 2, win: SILENCE.win });
+  if (!ch.length) return y;
+  const fade = Math.round(rate * 0.012);
+  const out = new Float32Array(ch.reduce((a, [s, e]) => a + e - s, 0));
+  let o = 0;
+  for (const [s, e] of ch) for (let i = s; i < e; i++) out[o++] = y[i] * Math.min(1, (i - s) / fade, (e - 1 - i) / fade);
+  return out;
+}
+
+/**
+ * 줄마다 소리 크기를 릴스에 맞게 키운다 — 말하는 부분의 평균 크기를 같은 값(완성본 약 -15 LUFS)으로.
+ * 큰 소리는 파형을 찌그러뜨리지 않고(지지직거림) 그 둘레의 크기를 천천히 낮춰 0.9 안에 넣는다.
+ */
+export function louder(x: Float32Array, target = 0.24, rate = 24000): Float32Array {
+  // 큰 곳을 낮추면 전체가 작아지므로, 원하는 크기가 될 때까지 몇 번 더 맞춘다 (세게 눌리지 않게 처음의 1.8배까지만)
+  let y = fit(x, target, rate);
+  for (let k = 0, t = target; k < 3; k++) {
+    const now = talkRms(y);
+    if (!now || now > target * 0.96) break;
+    t = Math.min(target * 1.8, (t * target) / now);
+    y = fit(x, t, rate);
+  }
+  return y;
+}
+const talkRms = (x: Float32Array) => {
+  let s = 0,
     n = 0;
-  for (const v of x) if (Math.abs(v) > 0.01) ((sum += v * v), n++);
-  if (!n) return x;
-  const g = Math.min(6, target / Math.sqrt(sum / n));
-  const K = 0.6; // 여기까지는 그대로, 넘으면 0.92 안으로 눌러 담는다
+  for (const v of x) if (Math.abs(v) > 0.01) ((s += v * v), n++);
+  return n ? Math.sqrt(s / n) : 0;
+};
+function fit(x: Float32Array, target: number, rate: number): Float32Array {
+  const now = talkRms(x);
+  if (!now) return x;
+  const g = Math.min(10, target / now);
+  const top = 0.9;
+  const B = Math.max(1, Math.round(rate * 0.005)); // 5ms 칸마다 필요한 만큼만 낮춘다
+  const m = Math.ceil(x.length / B);
+  const need = new Float32Array(m).fill(1);
+  for (let k = 0; k < m; k++) {
+    let p = 0;
+    for (let i = k * B; i < Math.min(x.length, (k + 1) * B); i++) p = Math.max(p, Math.abs(x[i] * g));
+    if (p > top) need[k] = top / p;
+  }
+  const R = 6; // 앞뒤 30ms 미리 낮추고 천천히 되돌린다
+  const low = need.map((_, k) => Math.min(...need.subarray(Math.max(0, k - R), k + R + 1)));
+  const soft = low.map((_, k) => {
+    const a = low.subarray(Math.max(0, k - R + 1), k + R);
+    return a.reduce((q, v) => q + v, 0) / a.length;
+  });
   const y = new Float32Array(x.length);
   for (let i = 0; i < x.length; i++) {
-    const a = Math.abs(x[i] * g);
-    y[i] = Math.sign(x[i]) * (a <= K ? a : K + (0.92 - K) * Math.tanh((a - K) / (0.92 - K)));
+    const f = i / B - 0.5;
+    const k = Math.max(0, Math.floor(f));
+    const a = soft[Math.min(m - 1, k)];
+    const b = soft[Math.min(m - 1, k + 1)];
+    y[i] = Math.max(-0.98, Math.min(0.98, x[i] * g * (a + (b - a) * Math.max(0, f - k))));
   }
   return y;
 }

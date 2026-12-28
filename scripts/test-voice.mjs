@@ -2,6 +2,8 @@
 // 말 사이 빈 곳이 남거나, 댓글 안내가 끝까지 안 읽히거나, 같은 장면이 반복되거나, 자막이 규칙과 다르게 나뉘면 실패한다.
 import assert from "node:assert/strict";
 import { GAP, ctaPlayedFull, innerSilences, layout, polish, stretch, tighten, voicedChunks, forSpeech } from "../lib/video/voice.ts";
+import { louder, trimBreaths } from "../lib/video/voice.ts";
+import { groupLines, lineStarts } from "../lib/video/sentence.ts";
 import { breakKorean } from "../lib/video/kbreak.ts";
 import { planCuts, repeatedCuts, sceneWindows } from "../lib/video/shots.ts";
 
@@ -63,6 +65,43 @@ test("댓글 안내가 잘리는 경우를 잡아낸다 (일부러 짧게)", () 
   const lay = layout([1, 1, 1.5]);
   const cut = lay.total - 0.6; // 영상을 일찍 끝냈다고 치면
   assert.ok(lay[2].end > cut, "이 경우는 잘린 것으로 판정돼야 함");
+});
+
+test("이어지는 줄은 한 문장으로 묶고, 말끝에서만 끊는다", () => {
+  const ls = ["수납장 정리 고민이면", "이 선반 한번 보세요", "막상 안에 넣고 보니까", "공간이 두 칸으로 나뉘어", "물건 놓기 좋더라구요", "왜 이제 알았을까"];
+  const g = groupLines(ls);
+  assert.deepEqual(g.map((x) => [x.from, x.to]), [[0, 2], [2, 5], [5, 6]]);
+  assert.equal(g[0].text, "수납장 정리 고민이면, 이 선반 한번 보세요.");
+  assert.ok(g[2].text.endsWith("?"));
+  assert.deepEqual(groupLines(Array(12).fill("계속 이어지는 말")).flatMap((x) => [...Array(x.to - x.from)]).length, 12);
+});
+
+test("문장 소리 안에서 줄이 바뀌는 때를 쉼에서 찾는다", () => {
+  const x = speech([1.0, 0.3, 1.4]);
+  const st = lineStarts(x, RATE, ["수납장 정리하면", "이 선반을 한번 보세요"]);
+  assert.equal(st[0], 0);
+  assert.ok(Math.abs(st[1] - 1.3) < 0.06, `줄 시작 ${st[1]}`);
+});
+
+test("긴 쉼은 줄이되 숨은 남기고, 빠르기는 지킨다", () => {
+  const y = trimBreaths(speech([0, 0.5, 1.2, 0.9, 1.2, 0.6]), RATE, 1.2);
+  assert.ok(Math.abs(sec(y) - (2.4 / 1.2 + 0.2)) < 0.12, `길이 ${sec(y)}`);
+  assert.equal(innerSilences(y, RATE, 0.2).length, 0);
+});
+
+test("소리를 키워도 파형이 찌그러지지 않는다 (지지직 방지)", () => {
+  for (const hz of [100, 220]) {
+    const x = Float32Array.from({ length: RATE }, (_, i) => 0.2 * Math.sin((2 * Math.PI * hz * i) / RATE) * (i > RATE / 2 ? 4 : 0.3));
+    const y = louder(x, 0.3, RATE);
+    assert.ok(y.every((v) => Math.abs(v) <= 0.98));
+    let a = 0, b = 0, h = 0; // 뒤쪽 큰 소리의 기본음과 3배음
+    for (let i = RATE * 0.6; i < RATE * 0.9; i++) { const t = (2 * Math.PI * hz * i) / RATE; a += y[i] * Math.sin(t); b += y[i] * Math.sin(3 * t); h += y[i] * Math.cos(3 * t); }
+    assert.ok(Math.hypot(b, h) < Math.abs(a) * 0.01, "3배음이 생김 = 찌그러짐");
+    const z = stretch(x.subarray(RATE / 2), RATE, 1.32);
+    let jump = 0;
+    for (let i = 1; i < z.length; i++) jump = Math.max(jump, Math.abs(z[i] - z[i - 1]));
+    assert.ok(jump < 0.8 * ((2 * Math.PI * hz) / RATE) * 1.5, `이은 자리가 튐 ${jump}`);
+  }
 });
 
 test("영어는 읽는 소리로, 마침표·이모지는 빼고", () => {
