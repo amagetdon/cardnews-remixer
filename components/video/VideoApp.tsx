@@ -13,7 +13,8 @@ import type { SceneReview } from "@/lib/video/writer";
 import { concatVideos, sourceThumb } from "@/lib/video/concat";
 import { MESS_MAX, MESS_OK, canClean, cleanVideo, sourceMess, type OverlayFinder } from "@/lib/video/clean";
 import { breakKorean } from "@/lib/video/kbreak";
-import { planCuts, repeatedCuts, sceneWindows, type Cut } from "@/lib/video/shots";
+import { flashCuts, planCuts, repeatedCuts, sceneWindows, type Cut } from "@/lib/video/shots";
+import { sceneBreaks } from "@/lib/video/scenes";
 import { BREATH, DEFAULT_SPEED, DEFAULT_VSPEED, VSPEEDS, ctaPlayedFull, forSpeech, layout, louder, trimBreaths } from "@/lib/video/voice";
 import { groupLines, lineStarts } from "@/lib/video/sentence";
 import { DEFAULT_VOICE, OPT_KEY, OPT_KEY_OLD, SPEED_V, editStyle, freshSpeed, loadRefRhythm, rhythmMaxChars, rhythmPrompt, validVoice, type EditStyleId } from "@/lib/video/prefs";
@@ -121,8 +122,8 @@ type Made = {
   duration: number;
   url: string;
   ext: string;
-  /** 굽고 나서 자동 검사 — 말 사이 0.3초 넘는 빈 곳, 길이, 댓글 안내가 끝까지 읽혔는지 */
-  check?: { gaps: number; length: number; ctaFull: boolean; cuts: number; subs: number; repeats: number; stalled?: boolean } | null;
+  /** 굽고 나서 자동 검사 — 말 사이 0.15초 넘는 빈 곳, 길이, 댓글 안내가 끝까지 읽혔는지 */
+  check?: { gaps: number; length: number; ctaFull: boolean; cuts: number; subs: number; repeats: number; flash?: number; stalled?: boolean } | null;
   /** 굽고 나서 AI 장면 점수 — 평균(1~5), 낮은 장면 수, 바꾼 장면 수 */
   review?: { avg: number; low: number; swapped: number } | null;
   frames?: { t: number; dataUrl: string }[];
@@ -355,6 +356,7 @@ export default function VideoApp() {
         prog.set("analyze", "done");
 
         go("script");
+        if (opt.narration) void sceneBreaks(src); // 대본을 쓰는 동안 장면이 바뀌는 곳을 미리 찾아 둔다
         // 고른 페르소나마다 대본을 하나씩 동시에 쓰고, 장면과 가장 잘 맞는 것을 고른다 (나머지는 '다른 페르소나로 보기')
         const pickIds = loadPicked();
         const personas = pickIds.map((id) => allPersonas().find((x) => x.id === id)).filter((x): x is Persona => !!x);
@@ -386,8 +388,11 @@ export default function VideoApp() {
       let lines = opt.narration ? plan.lines : readableLines(plan.lines, duration);
       /** 컷 편집 (목소리를 켰을 때) — 자막 1줄 = 목소리 1조각 = 화면 1컷, 빈 곳 없이 이어 붙임 */
       let edit: { cuts: { at: number; from: number; dur: number }[]; total: number; ctaAt: number; allowed?: [number, number][] } | null = null;
+      /** 소스 안에서 장면이 바뀌는 시각들 — 컷이 그 경계에 걸려 다른 장면이 번쩍이지 않게 */
+      let breaks: number[] = [];
       if (opt.narration) {
         go("voice");
+        void sceneBreaks(src); // 목소리를 만드는 동안 같이 찾는다 (대본 쓸 때 이미 시작했으면 그것을 쓴다)
         // ① 긴 줄은 먼저 한국어 규칙으로 한 줄씩 나눈다 — 나눈 조각마다 따로 읽고 따로 컷
         const subSt = loadActiveVideoTemplate().sub;
         const meas = measurerFor(subSt);
@@ -415,17 +420,18 @@ export default function VideoApp() {
             return nb;
           });
           // ④ 문장 사이는 숨 한 번만 두고 이어 놓기, 댓글 안내는 끝까지 읽고 0.4초 뒤 끝. 줄 시작 = 문장 시작 + 문장 안 자리
-          const lay = layout(clips.map((c) => c.duration), Math.max(BREATH.between, editStyle(opt.style).gap));
+          const lay = layout(clips.map((c) => c.duration), BREATH.between);
           const total = lay.total!;
           const ctaAt = lay[lay.length - 1].start;
           const starts = lay.flatMap((x, k) => inner[k].map((t) => x.start + t));
           lines = parts.map((p, i) => ({ text: p.text, start: starts[i], end: starts[i + 1], scene: p.scene }));
+          breaks = await sceneBreaks(src);
           // ⑤ 컷: 줄마다 AI 가 고른 장면, 같은 장면 반복 없이. 댓글 안내 컷은 첫 줄(후킹) 장면 근처 = 제품이 잘 보이는 곳
           const durs = starts.map((st, i) => (starts[i + 1] ?? total) - st);
           // 소스는 영상 빠르기(기본 1.2배)로 재생 — 한 컷이 쓰는 소스 길이 = 화면 길이 × 빠르기
           // 쓸 수 있는 구간 = AI 가 줄마다 고른 '그 제품' 장면 근처만 (소스 끝의 다른 제품 화면으로 밀려나지 않게)
           const allowed = sceneWindows(parts.map((p) => p.scene), duration, 1.5, 5 * vsp());
-          const cuts = planCuts([...parts.map((p) => p.scene), parts[0]?.scene ?? 0], durs.map((d) => d * vsp()), starts, duration, { allowed, reuseLast: true });
+          const cuts = planCuts([...parts.map((p) => p.scene), parts[0]?.scene ?? 0], durs.map((d) => d * vsp()), starts, duration, { allowed, reuseLast: true, breaks });
           edit = { cuts, total, ctaAt, allowed };
           narration = { lines: [...lines, { text: plan.cta, start: ctaAt, end: total }], clips, at: lay.map((x) => x.start) };
         }
@@ -442,7 +448,7 @@ export default function VideoApp() {
       const subs = splitTimed(lines, measurerFor(tpl.sub), lineMaxW(tpl.sub));
       const adNow = loadAd();
       const overlay: Overlay = { hook: plan.hook, subtitles: subs, cta: plan.cta, ad: adNow.on, adStyle: adNow, boxes, tpl, wmText: wm.text, wmLogo, ctaAt: edit?.ctaAt };
-      /** 굽기 + 자동 검사 — 말 사이 빈 곳(0.3초 넘게), 댓글 안내가 끝까지 나왔는지, 컷 수 = 자막 수, 같은 장면 반복 */
+      /** 굽기 + 자동 검사 — 말 사이 빈 곳(0.15초 넘게), 댓글 안내가 끝까지 나왔는지, 컷 수 = 자막 수, 같은 장면 반복 */
       const bake = async (cuts?: Cut[]) => {
         const r =
           narration && edit && cuts
@@ -452,7 +458,7 @@ export default function VideoApp() {
         if (narration && edit && cuts) {
           const c = await checkSilence(r.blob);
           const stall = "stall" in r ? Number(r.stall) || 0 : 0;
-          if (c) ck = { gaps: c.gaps.length, length: c.length, ctaFull: ctaPlayedFull(c.lastVoiceEnd, edit.total), cuts: cuts.length, subs: narration.lines.length, repeats: repeatedCuts(cuts), stalled: stall > STALL_SEC };
+          if (c) ck = { gaps: c.gaps.length, length: c.length, ctaFull: ctaPlayedFull(c.lastVoiceEnd, edit.total), cuts: cuts.length, subs: narration.lines.length, repeats: repeatedCuts(cuts), flash: flashCuts(cuts, breaks), stalled: stall > STALL_SEC };
         }
         return { ...r, check: ck };
       };
@@ -475,7 +481,7 @@ export default function VideoApp() {
             for (const x of low) wants[x.n - 1] = x.swap;
             // 바꿀 장면(심사가 고른 후보)은 쓸 수 있는 구간에 더해 준다
             const allowed = edit.allowed ? [...edit.allowed, ...sceneWindows(low.map((x) => x.swap), duration, 1.5, 5 * vsp())] : undefined;
-            const cuts = planCuts(wants, edit.cuts.map((c) => c.dur), edit.cuts.map((c) => c.at), duration, { allowed, reuseLast: true });
+            const cuts = planCuts(wants, edit.cuts.map((c) => c.dur), edit.cuts.map((c) => c.at), duration, { allowed, reuseLast: true, breaks });
             prog.set("render", "run");
             prog.tick("render", 0, `점수 낮은 장면 ${low.length}개를 바꿔 다시 굽는 중`);
             baked = await bake(cuts);
@@ -1280,7 +1286,7 @@ export default function VideoApp() {
           )}
           {made.check && (
             <p className="muted small" style={{ margin: "0 0 12px" }}>
-              자동 검사: 말 사이 빈 곳 {made.check.gaps === 0 ? "없음 ✓" : `${made.check.gaps}곳 ⚠️`} · 길이 {made.check.length.toFixed(1)}초 · 댓글 안내 {made.check.ctaFull ? "끝까지 ✓" : "잘림 ⚠️"}{made.check.stalled ? " · 화면 멈춤 ⚠️ (이 탭을 띄워 둔 채 다시 만들어 주세요)" : ""} · 컷 {made.check.cuts}개 = 자막 {made.check.subs}줄{made.check.repeats ? ` · 겹친 장면 ${made.check.repeats}` : " · 같은 장면 반복 없음"}
+              자동 검사: 말 사이 빈 곳 {made.check.gaps === 0 ? "없음 ✓" : `${made.check.gaps}곳 ⚠️`} · 길이 {made.check.length.toFixed(1)}초 · 댓글 안내 {made.check.ctaFull ? "끝까지 ✓" : "잘림 ⚠️"}{made.check.stalled ? " · 화면 멈춤 ⚠️ (이 탭을 띄워 둔 채 다시 만들어 주세요)" : ""} · 컷 {made.check.cuts}개 = 자막 {made.check.subs}줄{made.check.repeats ? ` · 겹친 장면 ${made.check.repeats}` : " · 같은 장면 반복 없음"}{made.check.flash ? ` · 번쩍이는 장면 ${made.check.flash} ⚠️` : ""}
               {made.review ? ` · 장면 점수 ${made.review.avg}/5${made.review.swapped ? ` (낮은 장면 ${made.review.swapped}개 바꿈)` : ""}` : ""}
             </p>
           )}

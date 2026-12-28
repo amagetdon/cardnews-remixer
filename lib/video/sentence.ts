@@ -54,7 +54,7 @@ export function lineStarts(x: Float32Array, rate: number, lines: string[]): numb
     env[i] = Math.sqrt(s / n);
   }
   const peak = env.reduce((a, b) => Math.max(a, b), 0) || 1;
-  const ch = voicedChunks(x, rate, { ratio: 0.04, minSilence: 0.07, pad: 0, win: 0.01 }).map(([a, b]) => [a / rate, b / rate]);
+  const ch = voicedChunks(x, rate, { ratio: 0.04, minSilence: 0.04, pad: 0, win: 0.01 }).map(([a, b]) => [a / rate, b / rate]);
   const pauses = ch.slice(1).map((c, i) => ({ at: c[0], len: c[0] - ch[i][1] }));
   const talk = ch.reduce((a, [s, e]) => a + e - s, 0) || dur;
   /** 말한 시간(쉼 빼고) → 소리 속 시각 */

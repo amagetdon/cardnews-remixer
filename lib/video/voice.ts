@@ -156,21 +156,66 @@ export function polish(x: Float32Array, rate: number, speed = DEFAULT_SPEED): Fl
   return tighten(stretch(tighten(x, rate), rate, speed), rate);
 }
 
-/** 문장을 통째로 읽은 소리에서 이만큼 넘게 비면 자른다 / 자른 뒤 남기는 숨 (문장 안, 문장 사이) */
-export const BREATH = { over: 0.16, keep: 0.1, between: 0.12 };
+/**
+ * 문장 다듬기 값 — over 초 넘는 틈은 keep 초로 줄인다. between 은 문장과 문장 사이에 더 두는 시간.
+ * quiet: 최대 소리의 5% 아래면 빈 곳. 틈에 낀 작고(10% 아래) 짧은(0.03초) 숨소리도 빈 곳으로 본다 — 안 그러면 틈이 둘로 나뉘어 안 잘린다.
+ */
+export const BREATH = { over: 0.1, keep: 0.06, between: 0.02, quiet: 0.05, puff: 0.1, puffLen: 0.03 };
+
+/** 빈 곳 [시작, 끝) 샘플 — 앞뒤 끝도 넣어서 돌려준다 (숨소리는 빈 곳에 합친다) */
+export function quietRuns(x: Float32Array, rate: number): [number, number][] {
+  const env = envelope(x, rate);
+  const peak = env.reduce((m, v) => Math.max(m, v), 0);
+  const n = Math.round(rate * SILENCE.win);
+  if (!peak) return [[0, x.length]];
+  const loud = Array.from(env, (v) => v >= peak * BREATH.quiet);
+  for (let i = 0; i < loud.length; ) {
+    let j = i;
+    let top = 0;
+    while (j < loud.length && loud[j]) top = Math.max(top, env[j++]);
+    if (j > i && (j - i) * SILENCE.win <= BREATH.puffLen + 1e-6 && top < peak * BREATH.puff) loud.fill(false, i, j);
+    i = j + 1;
+  }
+  const out: [number, number][] = [];
+  for (let i = 0; i < loud.length; ) {
+    let j = i;
+    while (j < loud.length && !loud[j]) j++;
+    if (j > i) out.push([i * n, Math.min(x.length, j * n)]);
+    i = j + 1;
+  }
+  return out;
+}
 
 /**
- * 문장 다듬기 — 앞뒤 빈 곳과 긴 쉼만 자르고 말은 그대로 둔다. 쉼은 아예 없애지 않고 원래 숨소리를 조금 남긴다(뚝뚝 끊겨 들리지 않게).
+ * 문장 다듬기 — 앞뒤 빈 곳과 말 사이 틈을 아주 짧은 숨만큼만 남기고 자른다. 말소리는 건드리지 않는다.
  */
 export function trimBreaths(x: Float32Array, rate: number, speed = 1): Float32Array {
   const y = stretch(x, rate, speed);
-  const ch = voicedChunks(y, rate, { ratio: 0.02, minSilence: BREATH.over, pad: BREATH.keep / 2, win: SILENCE.win });
-  if (!ch.length) return y;
-  const fade = Math.round(rate * 0.012);
-  const out = new Float32Array(ch.reduce((a, [s, e]) => a + e - s, 0));
+  const after = Math.round(rate * BREATH.keep * 0.5); // 말끝 여운
+  const before = Math.round(rate * BREATH.keep) - after; // 다음 말 첫소리
+  const parts: [number, number][] = [];
+  let from = 0;
+  for (const [s, e] of quietRuns(y, rate)) {
+    const head = s === 0;
+    const tail = e >= y.length;
+    if (head && tail) return y;
+    if (!head && !tail && e - s <= rate * BREATH.over) continue;
+    if (!head) parts.push([from, Math.min(e, s + after)]);
+    from = tail ? y.length : Math.max(s, e - before);
+  }
+  if (from < y.length) parts.push([from, y.length]);
+  const fade = Math.round(rate * 0.008);
+  const out = new Float32Array(parts.reduce((a, [s, e]) => a + e - s, 0));
   let o = 0;
-  for (const [s, e] of ch) for (let i = s; i < e; i++) out[o++] = y[i] * Math.min(1, (i - s) / fade, (e - 1 - i) / fade);
+  for (const [s, e] of parts) for (let i = s; i < e; i++) out[o++] = y[i] * Math.min(1, (i - s) / fade, (e - 1 - i) / fade);
   return out;
+}
+
+/** 완성 소리에서 threshold 초 넘게 말이 비는 곳 — 앞뒤 끝은 빼고, 숨소리도 빈 곳으로 */
+export function voiceGaps(x: Float32Array, rate: number, threshold = 0.15): { start: number; end: number }[] {
+  return quietRuns(x, rate)
+    .filter(([s, e]) => s > 0 && e < x.length && (e - s) / rate > threshold)
+    .map(([s, e]) => ({ start: s / rate, end: e / rate }));
 }
 
 /**

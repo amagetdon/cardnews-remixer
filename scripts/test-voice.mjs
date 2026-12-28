@@ -2,10 +2,11 @@
 // 말 사이 빈 곳이 남거나, 댓글 안내가 끝까지 안 읽히거나, 같은 장면이 반복되거나, 자막이 규칙과 다르게 나뉘면 실패한다.
 import assert from "node:assert/strict";
 import { GAP, ctaPlayedFull, innerSilences, layout, polish, stretch, tighten, voicedChunks, forSpeech } from "../lib/video/voice.ts";
-import { louder, trimBreaths } from "../lib/video/voice.ts";
+import { BREATH, louder, trimBreaths, voiceGaps } from "../lib/video/voice.ts";
 import { groupLines, lineStarts } from "../lib/video/sentence.ts";
 import { breakKorean } from "../lib/video/kbreak.ts";
-import { planCuts, repeatedCuts, sceneWindows } from "../lib/video/shots.ts";
+import { flashCuts, planCuts, repeatedCuts, sceneWindows } from "../lib/video/shots.ts";
+import { findBreaks } from "../lib/video/scenes.ts";
 
 const RATE = 24000;
 /** 가짜 말소리: [소리 초, 쉼 초, 소리 초, ...] — 소리는 음성처럼 떨리는 220Hz */
@@ -180,5 +181,38 @@ test("완성본 그리기는 워커 타이머로 — 탭이 뒤로 가거나 화
   const app = fs.readFileSync(new URL("../components/video/VideoApp.tsx", import.meta.url), "utf8");
   assert.ok(/baked\.check\.stalled \|\| !baked\.check\.ctaFull/.test(app), "멈춤·잘림이면 다시 굽기");
 });
+
+test("문장끼리 이어도 0.12초 넘게 비는 곳이 없다 — 틈에 낀 숨소리가 있어도 (운영 12/28: 0.2초 넘는 틈 8곳)", () => {
+  const raw = speech([0, 0.3, 1.2, 0.3, 0.9, 0.5]);
+  const p = Math.round(1.62 * RATE); // 틈 한가운데 작고 짧은 숨소리
+  for (let j = 0; j < 0.02 * RATE; j++) raw[p + j] = 0.03 * Math.sin(j);
+  const clips = [raw, speech([0, 0.4, 1.0, 0.2, 0.7, 0.6])].map((x) => trimBreaths(x, RATE));
+  const lay = layout(clips.map(sec), BREATH.between);
+  const mix = new Float32Array(Math.round(lay.total * RATE));
+  clips.forEach((c, i) => mix.set(c, Math.round(lay[i].start * RATE)));
+  assert.deepEqual(voiceGaps(mix, RATE, 0.12), []);
+  assert.ok(lay[1].end > 3.6, `말소리는 그대로 ${lay[1].end}`);
+});
+
+{
+  // 운영 12/28 소스에서 실제로 잰 장면 바뀜 시각 — 예전에는 11컷 중 6컷에서 다른 장면이 번쩍였다
+  const breaks = [0.053, 1.54, 2.275, 2.949, 4.051, 6.44, 8.181, 8.776, 10.115, 10.281, 10.308, 10.404, 10.518, 18.804, 20.309, 21.079, 21.814, 23.17, 23.24, 23.319, 23.634, 23.704, 23.748, 23.818, 24.649, 27.108];
+  const wants = [1.4, 4.3, 15.7, 18.5, 24.2, 27.1, 21.4, 12.8, 10, 6.7, 1.4];
+  const durs = [1.8, 3.0, 1.7, 1.7, 1.8, 1.9, 2.0, 2.1, 1.8, 1.7, 2.0];
+  const starts = durs.map((_, i) => durs.slice(0, i).reduce((a, d) => a + d, 0));
+  const allowed = sceneWindows(wants.slice(0, -1), 28.5, 1.5, 6);
+  test("컷: 소스 안의 장면 경계에 걸려 다른 장면이 번쩍이지 않는다", () => {
+    assert.ok(flashCuts(planCuts(wants, durs, starts, 28.5, { allowed, reuseLast: true }), breaks) >= 4);
+    const cuts = planCuts(wants, durs, starts, 28.5, { allowed, reuseLast: true, breaks });
+    assert.equal(flashCuts(cuts, breaks), 0);
+    assert.equal(repeatedCuts(cuts), 0);
+  });
+  const shot = async (t) => new Uint8Array(30).fill(60 * (breaks.slice(1, 6).filter((b) => b <= t).length % 2) + 40);
+  const found = await findBreaks(shot, 7);
+  test("장면이 바뀌는 시각을 한 프레임 안으로 찾는다", () => {
+    assert.equal(found.length, 5);
+    found.forEach((f, i) => assert.ok(Math.abs(f - breaks[i + 1]) < 0.02, `${f}`));
+  });
+}
 
 console.log(`\n${n}개 통과`);
