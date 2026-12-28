@@ -145,6 +145,24 @@ export function polish(x: Float32Array, rate: number, speed = DEFAULT_SPEED): Fl
 }
 
 /**
+ * 줄마다 소리 크기를 릴스에 맞게 키운다 — 말하는 부분의 평균 크기를 같은 값(-15dB)으로, 튀는 소리는 부드럽게 눌러 깨지지 않게.
+ */
+export function louder(x: Float32Array, target = 0.178): Float32Array {
+  let sum = 0,
+    n = 0;
+  for (const v of x) if (Math.abs(v) > 0.01) ((sum += v * v), n++);
+  if (!n) return x;
+  const g = Math.min(6, target / Math.sqrt(sum / n));
+  const K = 0.6; // 여기까지는 그대로, 넘으면 0.92 안으로 눌러 담는다
+  const y = new Float32Array(x.length);
+  for (let i = 0; i < x.length; i++) {
+    const a = Math.abs(x[i] * g);
+    y[i] = Math.sign(x[i]) * (a <= K ? a : K + (0.92 - K) * Math.tanh((a - K) / (0.92 - K)));
+  }
+  return y;
+}
+
+/**
  * 줄 소리 길이들 → 줄마다 시작·끝(초)과 전체 길이.
  * 마지막 항목은 CTA — 끝까지 다 읽고 ctaTail 뒤에 영상이 끝난다.
  */
