@@ -19,11 +19,13 @@ const ORT_URL = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.al
 const DET_URL = "https://huggingface.co/monkt/paddleocr-onnx/resolve/main/detection/v3/det.onnx";
 const MIGAN_URL = "https://huggingface.co/andraniksargsyan/migan/resolve/main/migan_pipeline_v2.onnx";
 const CACHE = "donjakga-models-v1";
+/** logSeverityLevel 3 = 오류만. 일부 계산을 CPU 가 맡는다는 정상 안내까지 콘솔 오류로 찍혀 문제처럼 보였다 */
+const SESSION = { executionProviders: ["webgpu"], logSeverityLevel: 3 };
 
 type Ort = {
   env: { wasm: { numThreads: number } };
   Tensor: new (type: string, data: Uint8Array | Float32Array, dims: number[]) => OrtTensor;
-  InferenceSession: { create(model: Uint8Array, opts: { executionProviders: string[] }): Promise<OrtSession> };
+  InferenceSession: { create(model: Uint8Array, opts: { executionProviders: string[]; logSeverityLevel?: number }): Promise<OrtSession> };
 };
 type OrtTensor = { data: Uint8Array | Float32Array; dims: number[] };
 type OrtSession = { run(feeds: Record<string, OrtTensor>): Promise<Record<string, OrtTensor>> };
@@ -94,7 +96,7 @@ function loadDet(onFrac: (f: number) => void = () => {}) {
   detP ??= (async () => {
     const ort = await loadOrt();
     ort.env.wasm.numThreads = 1;
-    const det = await ort.InferenceSession.create(await modelBytes(DET_URL, onFrac), { executionProviders: ["webgpu"] });
+    const det = await ort.InferenceSession.create(await modelBytes(DET_URL, onFrac), SESSION);
     return { ort, det };
   })().catch((e) => {
     detP = null;
@@ -110,7 +112,7 @@ function loadModels(onFrac: (f: number) => void) {
     const tick = () => onFrac(a * 0.08 + b * 0.92);
     const { ort, det } = await loadDet((f) => ((a = f), tick()));
     const migB = await modelBytes(MIGAN_URL, (f) => ((b = f), tick()));
-    const mig = await ort.InferenceSession.create(migB, { executionProviders: ["webgpu"] });
+    const mig = await ort.InferenceSession.create(migB, SESSION);
     return { ort, det, mig };
   })().catch((e) => {
     modelsP = null;

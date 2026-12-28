@@ -347,7 +347,8 @@ export default function VideoApp() {
         if (duration > 90) throw new Error("90초가 넘는 영상은 못 만들어요.");
         const a = await analyzeVideo(v, (f) => prog.tick("analyze", f));
         cands = a.frames.map((f) => ({ t: f.t, dataUrl: f.small }));
-        boxes = a.boxes;
+        // AI 로 이미 지운 영상은 예전 '글자 자리 흐리게 가리기'를 하지 않는다 — 멀쩡한 모서리를 글자로 잘못 보고 얼룩을 만들었다
+        boxes = doClean || cleanOne ? [] : a.boxes;
         prog.set("analyze", "done");
 
         go("script");
