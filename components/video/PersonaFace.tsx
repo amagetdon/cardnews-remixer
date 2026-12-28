@@ -6,6 +6,9 @@ export const personaFace = (p: Pick<Persona, "id" | "from">): string => {
   return `/personas/${base ? base.replace("p-", "") : "my"}.webp`;
 };
 
+/** 'AI가 알아서 고르기' 그림 */
+export const AUTO_FACE = "/personas/auto.webp";
+
 export default function PersonaFace({ p, size }: { p: Pick<Persona, "id" | "from">; size: number }) {
   // eslint-disable-next-line @next/next/no-img-element
   return <img className="vp-face" src={personaFace(p)} alt="" width={size} height={size} loading="lazy" />;

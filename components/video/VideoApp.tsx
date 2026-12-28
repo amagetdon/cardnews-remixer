@@ -20,8 +20,8 @@ import { BREATH, DEFAULT_SPEED, DEFAULT_VSPEED, VSPEEDS, ctaPlayedFull, forSpeec
 import { groupLines, lineStarts } from "@/lib/video/sentence";
 import { DEFAULT_VOICE, OPT_KEY, OPT_KEY_OLD, SPEED_V, editStyle, freshSpeed, loadRefRhythm, rhythmMaxChars, rhythmPrompt, validVoice, type EditStyleId } from "@/lib/video/prefs";
 import { CoverMaker, RefPick, StylePick, VoicePick } from "@/components/video/VideoExtras";
-import PersonaFace from "./PersonaFace";
-import { allPersonas, lengthRange, loadPicked, savePicked, type Persona } from "@/lib/video/persona";
+import PersonaFace, { AUTO_FACE, personaFace } from "./PersonaFace";
+import { allPersonas, lengthRange, loadPicked, pickedOne, savePicked, type Persona } from "@/lib/video/persona";
 import { HELPER_NAME, helperFetch, helperScore, helperSearch, helperShow, helperStatus } from "@/lib/video/helper";
 import { CTA_SECONDS, mixFound, rankFound, readableLines, type FoundVideo, type Line, type SearchTerms, type VideoPlan, OWN_VOICES, voiceBase, voiceLabel } from "@/lib/video/shared";
 import {
@@ -383,10 +383,10 @@ export default function VideoApp() {
 
         go("script");
         if (opt.narration) void sceneBreaks(src); // 대본을 쓰는 동안 장면이 바뀌는 곳을 미리 찾아 둔다
-        // 고른 페르소나마다 대본을 하나씩 동시에 쓰고, 장면과 가장 잘 맞는 것을 고른다 (나머지는 '다른 페르소나로 보기')
+        // 페르소나를 하나 골랐으면 그것만, 'AI가 알아서'면 6가지로 동시에 쓰고 장면과 가장 잘 맞는 것을 고른다 (나머지는 '다른 페르소나로 보기')
         const pickIds = loadPicked();
         const personas = pickIds.map((id) => allPersonas().find((x) => x.id === id)).filter((x): x is Persona => !!x);
-        prog.tick("script", 0.1, `페르소나 ${personas.length}개(${personas.map((x) => x.name).join("·")})로 대본을 동시에 쓰는 중`);
+        prog.tick("script", 0.1, personas.length === 1 ? `'${personas[0].name}' 페르소나로 대본을 쓰는 중` : `페르소나 ${personas.length}가지로 대본을 써 보고 가장 잘 맞는 걸 고르는 중`);
         const res = await postJson<{ plans: VideoPlan[] }>("/api/video/plan", {
           personas,
           speed: opt.speed,
@@ -1445,48 +1445,47 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
-/** 각색하기에 쓸 대본 페르소나 — 지금 고른 것을 보여 주고 그 자리에서 바꾼다 (여러 개면 동시에 쓰고 가장 잘 맞는 것을 고른다) */
+/** 대본 페르소나 — 하나를 고르면 그 페르소나로만 대본을 쓰고 영상을 만든다. 'AI가 알아서'면 6가지로 써 보고 가장 잘 맞는 하나로 */
 function PersonaPick() {
   const [list, setList] = useState<Persona[]>([]);
-  const [pick, setPick] = useState<string[]>([]);
+  const [one, setOne] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
-  const [note, setNote] = useState(false);
   useEffect(() => {
     setList(allPersonas());
-    setPick(loadPicked());
+    setOne(pickedOne());
   }, []);
-  const set = (next: string[]) => {
-    setNote(!next.length); // 하나는 남겨 둔다
-    if (!next.length) return;
-    setPick(next);
-    savePicked(next);
+  const choose = (id: string | null) => {
+    savePicked(id ? [id] : []);
+    setOne(id);
+    setOpen(false);
   };
-  const on = list.filter((p) => pick.includes(p.id));
-  const all = list.length > 0 && on.length === list.length;
+  const now = list.find((p) => p.id === one);
+  const card = (id: string | null, face: string, name: string, desc: string) => (
+    <button key={id ?? "auto"} type="button" role="radio" className={`vp-card ${one === id ? "on" : ""}`} aria-checked={one === id} onClick={() => choose(id)}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img className="vp-face" src={face} alt="" width={160} height={160} loading="lazy" />
+      <b>{name}</b>
+      <small>{desc}</small>
+    </button>
+  );
   return (
     <div className="vd-personas">
       <p className="vv-now">
-        <span className="vp-stack">{on.slice(0, 3).map((p) => <PersonaFace key={p.id} p={p} size={44} />)}</span>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img className="now-face" src={now ? personaFace(now) : AUTO_FACE} alt="" width={44} height={44} />
         <span>
-          대본 페르소나: <b>{!on.length ? "…" : on.length === 1 ? on[0].name : `${on[0].name} 외 ${on.length - 1}개`}</b>
+          대본 페르소나: <b>{now ? now.name : "AI가 알아서 고르기"}</b>
         </span>
         <button type="button" className="link-btn" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "접기" : "페르소나 바꾸기 →"}</button>
       </p>
       {open && (
         <div className="vp-picker">
-          <p className="hint">여러 개 고르면 페르소나마다 대본을 동시에 쓰고, 장면과 가장 잘 맞는 걸로 만들어요. 나머지는 완성 화면에서 바꿔 볼 수 있어요.</p>
-          <div className="vp-cards">
-            {list.map((p) => (
-              <button key={p.id} type="button" className={`vp-card ${pick.includes(p.id) ? "on" : ""}`} aria-pressed={pick.includes(p.id)} onClick={() => set(pick.includes(p.id) ? pick.filter((x) => x !== p.id) : [...pick, p.id])}>
-                <PersonaFace p={p} size={160} />
-                <b>{p.name}</b>
-                <small>{p.desc || "설명 없음"}</small>
-              </button>
-            ))}
+          <p className="hint">고른 페르소나 하나로 대본을 쓰고 영상을 만들어요.</p>
+          <div className="vp-cards" role="radiogroup" aria-label="대본 페르소나">
+            {card(null, AUTO_FACE, "AI가 알아서 고르기", "기본 6가지로 대본을 써 보고, 장면과 가장 잘 맞는 하나로 만들어요")}
+            {list.map((p) => card(p.id, personaFace(p), p.name, p.desc || "설명 없음"))}
           </div>
-          {note && <p className="hint" role="alert">하나는 골라 둬야 해요.</p>}
           <div className="vp-picker-foot">
-            <button type="button" className="btn btn-secondary btn-sm" disabled={all} onClick={() => set(list.map((p) => p.id))}>모두 고르기</button>
             <Link className="btn btn-secondary btn-sm" href="/video/personas">페르소나 내용 수정</Link>
           </div>
         </div>

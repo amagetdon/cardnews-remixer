@@ -49,7 +49,7 @@ export const BUILTIN_PERSONAS: Persona[] = [
   {
     id: "p-friend",
     name: "지인추천형",
-    desc: "친구·언니가 알려 줘서 반신반의하다 써 봤더니 달라진 이야기 (집콕 기본)",
+    desc: "친구·언니가 알려 줘서 반신반의하다 써 봤더니 달라진 이야기",
     steps: ["후킹 (불편함·궁금증)", "친구·언니·사촌·회사 동료가 알려 줌", "처음엔 반신반의", "써 보니 달라진 순간", "장점 2~3개", "댓글 안내"],
     tone: "직접 써 본 사람의 친근한 존댓말('~더라구요', '~했어요'). 첫 줄은 명령형+궁금증('~라면 이거 꼭 보세요', '이거 모르면 손해예요'). 알려 준 사람은 한 명만, 구체적으로(회사 언니, 사촌 동생).",
     length: "150~260자",
@@ -130,17 +130,22 @@ export function saveUserPersonas(list: Persona[]) {
 export function allPersonas(): Persona[] {
   return [...BUILTIN_PERSONAS, ...(typeof window === "undefined" ? [] : loadUserPersonas())];
 }
-/** 각색하기에 쓸 페르소나 (기본: 기본 6개 전부) */
+/** 각색하기에 쓸 페르소나 — 하나를 고르면 그 하나로만, 안 고르면(또는 예전에 여러 개 골라 뒀으면) 기본 6개로 써 보고 AI 가 고른다 */
 export function loadPicked(): string[] {
   try {
     const a = JSON.parse(localStorage.getItem(PICK) || "null");
     const ids = new Set(allPersonas().map((p) => p.id));
     const ok = Array.isArray(a) ? a.filter((x) => ids.has(x)) : [];
-    return ok.length ? ok : BUILTIN_PERSONAS.map((p) => p.id);
+    return ok.length === 1 ? ok : BUILTIN_PERSONAS.map((p) => p.id);
   } catch {
     return BUILTIN_PERSONAS.map((p) => p.id);
   }
 }
+/** 지금 고른 하나 (null = AI 가 알아서 고르기) */
+export const pickedOne = (): string | null => {
+  const a = loadPicked();
+  return a.length === 1 ? a[0] : null;
+};
 export function savePicked(ids: string[]) {
   localStorage.setItem(PICK, JSON.stringify(ids));
 }
@@ -150,7 +155,7 @@ export function clampPersona(p: Persona): Persona {
   return {
     id: s(p.id, 40),
     name: s(p.name, 20) || "내 페르소나",
-    desc: s(p.desc, 80),
+    desc: s(p.desc, 80).replace(/\s*\(집콕 기본\)/, ""),
     steps: (Array.isArray(p.steps) ? p.steps : []).map((x) => s(x, 80)).filter(Boolean).slice(0, 10),
     tone: s(p.tone, 600),
     length: s(p.length, 20) || "150~260자",
