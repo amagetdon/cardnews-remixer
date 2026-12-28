@@ -8,7 +8,7 @@ import { useT } from "@/lib/lang";
 
 type Props = {
   accounts: Account[];
-  initial: { id?: string; accountId: string; name: string; enabled: boolean; config: AutomationConfig };
+  initial: { id?: string; /** 전에 쓴 자동 DM 이름 (복사해서 새로 만드는 중) */ copyOf?: string; accountId: string; name: string; enabled: boolean; config: AutomationConfig };
   onDone: (saved: { name: string; enabled: boolean } | null) => void;
 };
 
@@ -51,8 +51,13 @@ export default function AutomationEditor({ accounts, initial, onDone }: Props) {
       <div className="topbar">
         <button type="button" className="btn btn-secondary btn-back" onClick={() => onDone(null)}>{t("← 목록으로", "← Back")}</button>
       </div>
-      <h1>{initial.id ? t("자동 DM 고치기", "Edit auto DM") : t("새 자동 DM 만들기", "Create new auto DM")}</h1>
+      <h1>{initial.id ? t("자동 DM 수정", "Edit auto DM") : t("새 자동 DM 만들기", "Create new auto DM")}</h1>
       <p className="lead">{t("고르고, 키워드 넣고, 보낼 말만 적으면 끝이에요.", "Pick the post, choose which comments, and write the DM. That's it.")}</p>
+      {initial.copyOf && (
+        <div className="notice notice-info">
+          {t(`'${initial.copyOf}'의 내용을 그대로 가져왔어요. 바꿀 부분만 수정하고 저장하세요. 다음에 올릴 게시물에 붙고, 원래 자동 DM은 그대로 있어요.`, `Copied from '${initial.copyOf}'. Change what you need and save. It attaches to your next post; the original stays as is.`)}
+        </div>
+      )}
       {error && <div className="notice notice-error" role="alert">{error}</div>}
 
       <div className="split">

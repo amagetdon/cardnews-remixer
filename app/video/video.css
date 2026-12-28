@@ -140,3 +140,7 @@
 @media (max-width: 480px) { .vv-tabs { display: flex; } .vv-tabs button { flex: 1; padding: 0 8px; } }
 .vv-now { margin: 0 0 10px; font-size: 0.95rem; }
 .vv-now a { margin-left: 8px; }
+
+/* 완성 화면: 캡션·고정 댓글·자동 DM */
+.vd-copy { display: grid; gap: 6px; }
+.vd-copy p { margin: 0; }

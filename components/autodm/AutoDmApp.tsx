@@ -42,7 +42,7 @@ export default function AutoDmApp() {
   const lang = useLang();
   const [st, setSt] = useState<State | null>(null);
   const [view, setView] = useState<View>("list");
-  const [editing, setEditing] = useState<Item | "new" | null>(null);
+  const [editing, setEditing] = useState<Item | { copy: Item } | "new" | null>(null);
   const [toast, setToast] = useState<string | null>(params.get("connected") ? t(`@${params.get("connected")} 계정을 연결했어요!`, `Connected @${params.get("connected")}!`) : null);
   const [error, setError] = useState<string | null>(params.get("error"));
   const [askDelete, setAskDelete] = useState<string | null>(null);
@@ -76,11 +76,17 @@ export default function AutoDmApp() {
   const accounts = st.accounts;
 
   if (editing && accounts.length) {
-    const a = editing === "new" ? null : editing;
+    const copy = editing !== "new" && "copy" in editing ? editing.copy : null;
+    const a = editing === "new" ? null : "copy" in editing ? editing.copy : editing;
+    const full = (x: Item) => ({ ...defaultConfig(), ...x.config, matchMode: x.config.matchMode ?? (x.config.keywords.length ? ("keywords" as const) : ("any" as const)) });
     return (
       <AutomationEditor
         accounts={accounts}
-        initial={a ? { id: a.id, accountId: a.accountId, name: a.name, enabled: a.enabled, config: { ...defaultConfig(), ...a.config, matchMode: a.config.matchMode ?? (a.config.keywords.length ? "keywords" : "any") } } : { accountId: accounts[0].id, name: "", enabled: true, config: lang === "en" ? { ...defaultConfig(), reply: "Sent you a DM! Please check 😊" } : defaultConfig() }}
+        initial={copy ? {
+          // 전에 쓴 것 복사: 글·키워드·링크는 그대로, 게시물은 '다음 올릴 게시물'로 (같은 게시물에 DM 이 두 번 가지 않게)
+          copyOf: copy.name, accountId: accounts.some((x) => x.id === copy.accountId) ? copy.accountId : accounts[0].id, name: `${copy.name} ${t("복사본", "copy")}`.slice(0, 60), enabled: true,
+          config: { ...full(copy), postScope: "next", mediaIds: [], armedAt: null, boundAt: null },
+        } : a ? { id: a.id, accountId: a.accountId, name: a.name, enabled: a.enabled, config: full(a) } : { accountId: accounts[0].id, name: "", enabled: true, config: lang === "en" ? { ...defaultConfig(), reply: "Sent you a DM! Please check 😊" } : defaultConfig() }}
         onDone={(saved) => {
           setEditing(null);
           setError(null);
@@ -180,7 +186,8 @@ export default function AutoDmApp() {
                   </p>
                   {a.lastError && <div className="notice notice-error adm-item-err">{t("최근 발송 실패:", "Last send failed:")} {a.lastError}</div>}
                   <div className="row">
-                    <button type="button" className="btn btn-secondary" onClick={() => setEditing(a)}>{t("고치기", "Edit")}</button>
+                    <button type="button" className="btn btn-secondary" onClick={() => setEditing(a)}>{t("수정", "Edit")}</button>
+                    <button type="button" className="btn btn-secondary" onClick={() => { setToast(null); setEditing({ copy: a }); window.scrollTo({ top: 0 }); }}>{t("복사해서 새로 만들기", "Duplicate")}</button>
                     {askDelete === a.id ? (
                       <>
                         <button type="button" className="btn btn-secondary" onClick={() => setAskDelete(null)}>{t("취소", "Cancel")}</button>

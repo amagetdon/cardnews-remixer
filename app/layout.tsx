@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import "./design-v2.css";
 import { DESIGN } from "@/lib/design";
-import { jua, logoFont, pretendard } from "@/lib/fonts";
+import { jua, logoFont, pretendard, pretendardUi } from "@/lib/fonts";
 import Brand from "@/components/Brand";
 import ThemeToggle from "@/components/ThemeToggle";
 import SiteNav from "@/components/SiteNav";
@@ -27,7 +27,7 @@ const THEME_SCRIPT = `try{var t=localStorage.getItem("theme");if(t==="light"||t=
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="ko" data-design={DESIGN} className={`${pretendard.variable} ${jua.variable} ${logoFont.variable}`} suppressHydrationWarning>
+    <html lang="ko" data-design={DESIGN} className={`${pretendard.variable} ${pretendardUi.variable} ${jua.variable} ${logoFont.variable}`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>

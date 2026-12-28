@@ -261,7 +261,7 @@ export default function BioEditor() {
           <PhoneFrame>
             <BioView content={content} handle={handle || "my.page"} preview />
           </PhoneFrame>
-          <p className="muted small center">고치면 바로 여기 보여요 · 실제 방문자 화면과 같아요</p>
+          <p className="muted small center">수정하면 바로 여기 보여요 · 실제 방문자 화면과 같아요</p>
         </div>
       </div>
 
@@ -1044,7 +1044,7 @@ function SharePanel(props: {
 
       <section className="card bio-section">
         <h2>💬 친구에게 보냈을 때 이렇게 보여요</h2>
-        <p className="muted small">카카오톡·인스타 DM·문자에 주소를 붙이면 아래처럼 카드가 떠요. (저장된 내용 기준{props.dirty ? " · 지금 고친 내용은 저장되면 바뀌어요" : ""})</p>
+        <p className="muted small">카카오톡·인스타 DM·문자에 주소를 붙이면 아래처럼 카드가 떠요. (저장된 내용 기준{props.dirty ? " · 지금 수정한 내용은 저장되면 바뀌어요" : ""})</p>
         <div className="bio-share-previews">
           <div>
             <span className="field-label">카카오톡</span>
@@ -1245,7 +1245,7 @@ function SaveBadge({ state, error, onRetry }: { state: SaveState; error: string;
     );
   return (
     <div className={`bio-save ${state}`}>
-      {state === "saved" ? "✓ 자동 저장됐어요" : state === "saving" ? "저장하는 중…" : "고친 내용 저장 대기…"}
+      {state === "saved" ? "✓ 자동 저장됐어요" : state === "saving" ? "저장하는 중…" : "수정한 내용 저장 대기…"}
       {state === "dirty" && (
         <button className="btn btn-primary btn-sm" onClick={onRetry}>
           지금 저장

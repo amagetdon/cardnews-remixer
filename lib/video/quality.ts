@@ -8,6 +8,7 @@
  * 가볍게 고칠 수 있는 것(줄 끝 마침표·느낌표, 해시태그)은 다시 쓰지 않고 바로 고친다.
  */
 import { DISCLOSURE } from "../caption";
+import { CAPTION_END, captionCta } from "./post";
 import { breakKorean } from "./kbreak";
 import { copiedRun, lengthRange, type Persona } from "./persona";
 
@@ -55,24 +56,22 @@ export function tidyLine(s: string): string {
 /** 광고·고지처럼 보이는 줄 (AI 가 써 넣었거나 예전 형식) — 캡션에서 빼고 고지는 맨 끝에 정확한 문구로 다시 붙인다 */
 const AD_LINE = /^\s*[\[(【]?\s*(?:광고|유료\s*광고|협찬|AD)\s*[\])】]?(?:\s|$)|쿠팡\s*파트너스\s*활동|수수료를\s*(?:제공|받)/i;
 
+/** AI 가 스스로 붙인 댓글 안내 줄 — 앱이 정해진 자리에 다시 붙이므로 뺀다 */
+const CTA_LINE = /^\s*(?:\p{Extended_Pictographic}\u{FE0F}?\s*)*(?:댓글에\s.{1,24}\s*(?:남겨|달아)\s?주세요|궁금하신\s*분들?은\s*댓글).{0,8}$/u;
+
 /**
- * 캡션 — 후킹 한 줄 → 본문 → 댓글 안내 → 쿠팡 파트너스 고지(맨 끝, 정확한 문구).
+ * 캡션 — 이모지+후킹 한 줄, 바로 아래 댓글 안내 → 본문 한 단락 → 마지막 댓글 안내 → 쿠팡 파트너스 고지(맨 끝, 정확한 문구).
  * 해시태그·[광고] 줄·잘못된 고지 문구는 빼고, 첫 줄 이모지는 하나까지.
  */
 export function tidyCaption(c: string, cta: string): string {
-  let lines = c
+  const lines = c
     .split("\n")
-    .map((l) => l.replace(/(^|\s)#[^\s#]+/g, "").trimEnd())
-    .filter((l) => !AD_LINE.test(l))
-    .filter((l) => l.trim() !== cta.trim());
-  while (lines.length && !lines[0].trim()) lines.shift();
-  lines = lines.filter((l, i, a) => !(l === "" && a[i - 1] === ""));
-  if (lines[0]) {
-    let n = 0;
-    lines[0] = lines[0].replace(/\p{Extended_Pictographic}\u{FE0F}?/gu, (m) => (++n > 1 ? "" : m)).trim();
-  }
-  while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
-  return [lines.join("\n"), cta, DISCLOSURE].filter((x) => x.trim()).join("\n\n");
+    .map((l) => l.replace(/(^|\s)#[^\s#]+/g, "").trim())
+    .filter((l) => l && !AD_LINE.test(l) && !CTA_LINE.test(l) && l !== cta.trim());
+  let n = 0;
+  let hook = (lines.shift() ?? "").replace(/\p{Extended_Pictographic}\u{FE0F}?/gu, (m) => (++n > 1 ? "" : m)).trim();
+  if (hook && !n) hook = `✨ ${hook}`;
+  return [[hook, captionCta(cta)].filter(Boolean).join("\n"), lines.join("\n"), CAPTION_END, DISCLOSURE].filter((x) => x.trim()).join("\n\n");
 }
 
 export type Issue = { code: string; msg: string };

@@ -7,7 +7,7 @@
 }
 :root[data-design="v2"][data-theme="dark"] { --radius: 20px; --radius-sm: 14px; }
 
-[data-design="v2"] body { overflow-x: clip; }
+[data-design="v2"] body { overflow-x: clip; font-family: var(--font-ui), var(--font-pretendard), -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
 :where([data-design="v2"]) h1 { font-size: clamp(1.9rem, 3.4vw, 2.6rem); letter-spacing: -0.04em; }
 :where([data-design="v2"]) h2 { font-size: 1.3rem; font-weight: 800; letter-spacing: -0.03em; }
 [data-design="v2"] .btn { transition: background 0.15s, border-color 0.15s, color 0.15s, transform 0.12s; }
@@ -101,3 +101,6 @@ a.strip-card:focus-visible { outline: 3px solid var(--primary); outline-offset: 
 /* 움직임 줄이기를 켠 사람은 멈춘 줄을 손으로 넘겨 본다 */
 @media (prefers-reduced-motion: reduce) { .strip-row.run { animation: none; } .strip-copy { display: none; } .strip-view { overflow-x: auto; } }
 @media (prefers-reduced-motion: reduce) { .strip-card, .strip-go, [data-design="v2"] :is(.btn, .hot-card) { transition: none; } }
+
+/* 밑줄 메뉴: 아래 선 두께만큼 글자가 위로 밀리지 않게 */
+[data-design="v2"] .bio-tabs .tab { border-top: 2px solid transparent; }

@@ -3,7 +3,7 @@
 export type Line = { start: number; end: number; text: string; scene?: number };
 /** 대본 품질 기록 — 저장 전 검사에 남은 문제, 장면 맞춤 결과(좋음·애매·없음), 고친 줄·뺀 줄 */
 export type PlanQuality = { issues: string[]; rewrote?: boolean; fit?: { good: number; weak: number; none: number }; adjusted?: number[]; omitted?: number[]; score?: number };
-export type VideoPlan = { hook: string[]; lines: Line[]; caption: string; cta: string; persona?: { id: string; name: string }; quality?: PlanQuality };
+export type VideoPlan = { hook: string[]; lines: Line[]; caption: string; cta: string; /** 고정 댓글·자동 DM 문구 */ pinned?: string; dm?: string; persona?: { id: string; name: string }; quality?: PlanQuality };
 
 export const CTA_SECONDS = 2.5;
 

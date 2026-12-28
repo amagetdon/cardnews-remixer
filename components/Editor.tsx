@@ -323,7 +323,7 @@ export default function Editor({ recipe, commerce, slides, captionBody, dmConten
 
       <h1>각색이 끝났어요!</h1>
       <p className="lead">
-        완성본을 확인하고 글만 고치면 돼요. 디자인은 <b>디자인 템플릿</b> 탭에서 바꿀 수 있어요. 다 됐으면 아래 초록 버튼을 누르세요.
+        완성본을 확인하고 글만 수정하면 돼요. 디자인은 <b>디자인 템플릿</b> 탭에서 바꿀 수 있어요. 다 됐으면 아래 초록 버튼을 누르세요.
       </p>
 
       {error && <div className="notice notice-error" role="alert">{error}</div>}
@@ -341,7 +341,7 @@ export default function Editor({ recipe, commerce, slides, captionBody, dmConten
         {!recipe && <Toggle label="캡션에 쿠팡 파트너스 고지 붙이기" checked={disclose} onChange={setDisclose} />}
       </section>
 
-      <h2 style={{ marginTop: 32, marginBottom: 6 }}>완성본 · 글 고치기</h2>
+      <h2 style={{ marginTop: 32, marginBottom: 6 }}>완성본 · 글 수정</h2>
       <p className="rail-hint">옆으로 밀어서 다음 장을 보세요 →</p>
       <div className="slide-rail">
         {slides.map((s, i) => (
@@ -426,7 +426,7 @@ export default function Editor({ recipe, commerce, slides, captionBody, dmConten
           <h2>캡션 (본문 글)</h2>
           {recipe && (
             <p className="muted small" style={{ margin: "0 0 14px" }}>
-              맨 윗줄·맨 아랫줄 문구는 <b>템플릿</b>에서 바꿀 수 있어요. 여기서 고친 건 이번 한 번만 적용돼요.
+              맨 윗줄·맨 아랫줄 문구는 <b>템플릿</b>에서 바꿀 수 있어요. 여기서 수정한 건 이번 한 번만 적용돼요.
             </p>
           )}
           <textarea rows={12} value={caption} onChange={(e) => { setCaption(e.target.value); setResults(null); }} aria-label="캡션" />
