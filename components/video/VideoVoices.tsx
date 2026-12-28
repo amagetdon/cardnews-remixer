@@ -42,17 +42,17 @@ export default function VideoVoices() {
     const on = cur === v.id;
     return (
       <div key={v.id} className={`vv-card${on ? " on" : ""}${now === v.id ? " playing" : ""}`}>
-        <div className="vv-who">
-          <span className="vv-face" aria-hidden>{name[0]}</span>
-          <div>
-            <b>{name}</b>
-            <small>{desc}</small>
-          </div>
-        </div>
-        <div className="vv-btns">
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => play(v.id)} aria-label={`${name} 목소리 듣기`}>
-            {now === v.id ? "■ 멈춤" : "▶ 듣기"}
-          </button>
+        <button type="button" className="vv-face" onClick={() => play(v.id)} aria-label={now === v.id ? `${name} 목소리 멈추기` : `${name} 목소리 듣기`}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={`/voices/face/${v.id}.webp`} alt="" width={420} height={420} loading="lazy" />
+          <span className="vv-play" aria-hidden>
+            {now === v.id ? <i className="vv-wave"><i /><i /><i /><i /></i> : "▶"}
+          </span>
+          {on && <span className="vv-using">✓ 쓰는 중</span>}
+        </button>
+        <div className="vv-info">
+          <b>{name}</b>
+          <small>{desc}</small>
           <button type="button" className={`btn btn-sm ${on ? "btn-primary" : "btn-secondary"}`} aria-pressed={on} onClick={() => choose(v.id)}>
             {on ? "✓ 쓰는 중" : "이 목소리 쓰기"}
           </button>
@@ -64,7 +64,7 @@ export default function VideoVoices() {
   return (
     <>
       <h1>목소리 선택</h1>
-      <p className="lead">영상에서 대본을 읽어 줄 목소리예요. 모두 무료예요. 들어 보고 &apos;이 목소리 쓰기&apos;를 누르면 다음 영상부터 바로 써요.</p>
+      <p className="lead">영상에서 대본을 읽어 줄 목소리예요. 모두 무료예요. 얼굴을 누르면 목소리가 나와요. 마음에 들 때 &apos;이 목소리 쓰기&apos;를 누르면 다음 영상부터 바로 써요.</p>
       {cur && (
         <div className="notice">
           지금 쓰는 목소리: <b>{voiceLabel(cur)}</b> · <Link href="/video">영상 만들러 가기 →</Link>
