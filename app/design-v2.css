@@ -80,9 +80,6 @@ a.strip-card:focus-visible { outline: 3px solid var(--primary); outline-offset: 
 }
 
 /* 인기 게시물: 고르는 버튼은 조용하게, 게시물이 주인공이 되게 */
-[data-design="v2"] .hot-cat { text-decoration: none; background: transparent; border-color: var(--line-strong); }
-[data-design="v2"] .hot-cat.on { background: var(--surface); border-color: var(--primary); color: var(--primary); }
-[data-design="v2"] .hot-cat:not(.on) { text-decoration: line-through; }
 [data-design="v2"] .hot-periods button.on { background: var(--primary); color: #fff; }
 [data-design="v2"] .hot-card { transition: transform 0.18s; }
 [data-design="v2"] .hot-card:hover { transform: translateY(-4px); }
