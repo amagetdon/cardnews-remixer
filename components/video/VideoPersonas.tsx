@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import PersonaFace from "./PersonaFace";
 import { BUILTIN_PERSONAS, PERSONA_COMMON, allPersonas, lengthRange, loadPicked, loadUserPersonas, savePicked, saveUserPersonas, type Persona } from "@/lib/video/persona";
 
 const newId = () => `p-my-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -108,6 +109,7 @@ export default function VideoPersonas() {
 
   const item = (p: Persona) => (
     <button key={p.id} type="button" className={`vp-item ${p.id === sel ? "on" : ""}`} onClick={() => choose(p)}>
+      <PersonaFace p={p} size={56} />
       <b>
         {pick.includes(p.id) ? "✓ " : ""}
         {p.builtin ? p.name : `⭐ ${p.name}`}
@@ -138,6 +140,13 @@ export default function VideoPersonas() {
         </div>
 
         <div className="vp-form">
+          <div className="vp-hero">
+            <PersonaFace p={draft} size={132} />
+            <div>
+              <h2>{draft.name}</h2>
+              <p>{draft.desc}</p>
+            </div>
+          </div>
           {note && <div className="notice">{note}</div>}
           <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
             <label className="vd-check" style={{ fontWeight: 600, display: "flex" }}>
