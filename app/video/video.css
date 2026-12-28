@@ -113,6 +113,16 @@
 .vv-card.on { border-color: var(--primary, #2b6fff); }
 .vv-card b { display: block; font-size: 1.05rem; }
 .vv-card small { opacity: 0.7; }
+.vv-tabs { display: inline-flex; gap: 4px; padding: 4px; margin-top: 20px; border: 1px solid rgba(127,127,127,0.25); border-radius: 12px; }
+.vv-tabs button { min-height: 40px; padding: 0 18px; border: 0; border-radius: 9px; background: none; color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
+.vv-tabs button small { margin-left: 2px; font-weight: 500; opacity: 0.65; }
+.vv-tabs button.on { background: var(--primary, #2b6fff); color: #fff; }
+.vv-who { display: flex; align-items: center; gap: 12px; }
+.vv-face { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; font-weight: 800; }
+.vv-sec.f .vv-face { background: rgba(255,99,146,0.18); color: #e2467a; }
+.vv-sec.m .vv-face { background: rgba(43,111,255,0.18); color: #4d86ff; }
+.vv-card.playing .vv-face { box-shadow: 0 0 0 3px currentColor; }
+@media (max-width: 480px) { .vv-tabs { display: flex; } .vv-tabs button { flex: 1; padding: 0 8px; } }
 .vv-btns { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; }
 .vv-btns .btn { white-space: nowrap; }
 .vv-now { margin: 0 0 10px; font-size: 0.95rem; }
