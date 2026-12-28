@@ -2,6 +2,7 @@
 
 import { H, W, loadVideo, pickMime } from "@/lib/shortform/client";
 import { nextFrame } from "./render";
+import { holdPlay, playOrWait, wasPaused } from "./tab-wait";
 
 /** 소스 카드에 쓸 첫 장면 그림 + 길이 */
 export async function sourceThumb(src: string): Promise<{ thumb: string; duration: number }> {
@@ -106,8 +107,8 @@ export async function concatVideos(srcs: string[], maxSec: number, onProgress: (
     if (done >= total) break;
     const left = Math.min(total - done, perSec);
     v.currentTime = 0;
-    await v.play();
-    await new Promise<void>((resolve) => {
+    await playOrWait(v, rec);
+    await new Promise<void>((resolve, reject) => {
       let over = false;
       const end = () => {
         over = true;
@@ -117,6 +118,7 @@ export async function concatVideos(srcs: string[], maxSec: number, onProgress: (
         if (over) return;
         draw(v);
         if (v.ended || v.currentTime >= left) return end();
+        if (wasPaused(v)) return void holdPlay(v, rec).then(() => nextFrame(tick), reject);
         nextFrame(tick);
       };
       nextFrame(tick);
