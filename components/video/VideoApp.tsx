@@ -2,6 +2,8 @@
 
 import { speakOwn } from "@/lib/video/own-voice";
 import Link from "next/link";
+import StudioHero from "@/components/studio/StudioHero";
+import { DESIGN } from "@/lib/design";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { DIRTY_ATTR } from "@/components/SiteNav";
@@ -18,7 +20,7 @@ import { DEFAULT_VOICE, OPT_KEY, OPT_KEY_OLD, SPEED_V, editStyle, freshSpeed, lo
 import { CoverMaker, RefPick, StylePick, VoicePick } from "@/components/video/VideoExtras";
 import { allPersonas, lengthRange, loadPicked, savePicked, type Persona } from "@/lib/video/persona";
 import { HELPER_NAME, helperFetch, helperScore, helperSearch, helperShow, helperStatus } from "@/lib/video/helper";
-import { CTA_SECONDS, mixFound, rankFound, readableLines, type FoundVideo, type Line, type SearchTerms, type VideoPlan, voiceBase, voiceLabel } from "@/lib/video/shared";
+import { CTA_SECONDS, mixFound, rankFound, readableLines, type FoundVideo, type Line, type SearchTerms, type VideoPlan, OWN_VOICES, voiceBase, voiceLabel } from "@/lib/video/shared";
 import {
   AD_OFF_NOTICE,
   AD_TEXTS,
@@ -905,7 +907,13 @@ export default function VideoApp() {
   const options = (
     <>
     <p className="vv-now">
-      🔊 AI 목소리: <b>{opt.narration ? voiceLabel(opt.voice) : "꺼짐"}</b>
+      {DESIGN === "v2" && opt.narration && OWN_VOICES.some((v) => v.id === opt.voice) ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img className="now-face" src={`/voices/face/${opt.voice}.webp`} alt="" width={44} height={44} />
+      ) : (
+        "🔊 "
+      )}
+      <span>AI 목소리: <b>{opt.narration ? voiceLabel(opt.voice) : "꺼짐"}</b></span>
       <Link href="/video/voices">목소리 바꾸기 →</Link>
     </p>
     <details className="vd-more">
@@ -1028,10 +1036,7 @@ export default function VideoApp() {
       )}
 
       {!loading && !made && mode === "home" && (
-        <>
-          <h1>영상 콘텐츠 만들기</h1>
-          {gateNotice}
-          <p className="lead">주소만 넣고 각색하기를 누르면 같은 제품 영상을 틱톡에서 찾아, 새 대본·자막·AI 목소리로 완성까지 해 드려요.</p>
+        <StudioHero kind="video" title="영상 콘텐츠 만들기" lead="주소만 넣고 각색하기를 누르면 같은 제품 영상을 틱톡에서 찾아, 새 대본·자막·AI 목소리로 완성까지 해 드려요." notice={gateNotice}>
 
           {error && <div className="notice notice-error" role="alert">{error}</div>}
 
@@ -1064,7 +1069,7 @@ export default function VideoApp() {
               주소로 안 되나요? 영상을 직접 올려서 만들기
             </button>
           </div>
-        </>
+        </StudioHero>
       )}
 
       {!loading && !made && mode === "sources" && (
