@@ -80,8 +80,8 @@ const SEARCH: { key: string; label: string; langs: ("ko" | "zh" | "en")[]; url: 
   { key: "xhs", label: "샤오홍슈", langs: ["zh"], url: (q) => `https://www.xiaohongshu.com/search_result?keyword=${encodeURIComponent(q)}&type=51` },
   { key: "douyin", label: "도우인", langs: ["zh"], url: (q) => `https://www.douyin.com/search/${encodeURIComponent(q)}?type=video` },
 ];
-type Options = { keyword: string; voice: string; narration: boolean; ad: boolean; autoPick: boolean; clean: boolean; speed: number; style: EditStyleId; vspeed: number; speedV?: number };
-const DEFAULT_OPT: Options = { keyword: "나도", voice: DEFAULT_VOICE, narration: true, ad: true, autoPick: true, clean: true, speed: DEFAULT_SPEED, style: "basic", vspeed: DEFAULT_VSPEED, speedV: 2 };
+type Options = { keyword: string; voice: string; narration: boolean; ad: boolean; autoPick: boolean; clean: boolean; speed: number; style: EditStyleId; vspeed: number; speedV?: number; cn?: boolean };
+const DEFAULT_OPT: Options = { keyword: "나도", voice: DEFAULT_VOICE, narration: true, ad: true, autoPick: true, clean: true, speed: DEFAULT_SPEED, style: "basic", vspeed: DEFAULT_VSPEED, speedV: 2, cn: false };
 /** 자동으로 고르는 소스 수 */
 const AUTO_PICK = 4; // 소스 3~4개면 영상 하나 충분 (캡컷 자동컷 경험)
 /** 박힌 글자가 이보다 많으면(화면 넓이×시간 비율) '글자 많은 영상'으로 보고 뒤로 보낸다 */
@@ -624,8 +624,8 @@ export default function VideoApp() {
       go("search");
       setHelperNote(null);
       const n = Math.min(2, t.en.length) + Math.min(3, (t.tags ?? []).length);
-      // 돈작가 도우미가 켜져 있으면 샤오홍슈·도우인도 (중국어 검색어로). 샤오홍슈는 로그인해 둔 경우만
-      const hs = await helperStatus();
+      // 기본은 로그인이 필요 없는 틱톡만. 설정에서 켠 사람만 도우미로 샤오홍슈·도우인도 (로그인·사람 확인을 자주 물어서). 샤오홍슈는 로그인해 둔 경우만
+      const hs = opt.cn ? await helperStatus() : null;
       const zh = (t.zh ?? []).filter(Boolean).slice(0, 2);
       const more = hs && zh.length ? (["xhs", "douyin"] as const).filter((p) => p === "douyin" || hs.logins[p]) : [];
       const total = n + more.length * zh.length;
@@ -943,6 +943,9 @@ export default function VideoApp() {
         <label className="vd-check">
           <input type="checkbox" checked={opt.clean !== false} onChange={(e) => setO({ clean: e.target.checked })} /> 소스 영상의 원본 글자·자막·워터마크 자동으로 지우기 (크롬·엣지 PC, 처음 한 번 30MB 받기)
         </label>
+        <label className="vd-check">
+          <input type="checkbox" checked={!!opt.cn} onChange={(e) => setO({ cn: e.target.checked })} /> 도우인·샤오홍슈에서도 찾기 (돈작가 도우미 필요, 로그인·사람 확인을 자주 물어요. 끄면 로그인 없이 틱톡에서만)
+        </label>
       </div>
     </details>
     </>
@@ -957,6 +960,7 @@ export default function VideoApp() {
           <b>{helperNote}</b>
           <div className="row" style={{ marginTop: 8 }}>
             <button className="btn btn-secondary btn-sm" onClick={() => void helperShow().catch(() => {})}>도우미 창 보기</button>
+            <button className="btn btn-secondary btn-sm" onClick={() => { setO({ cn: false }); setHelperNote(null); }}>다음부터 틱톡에서만 찾기</button>
             <span className="muted small">이번에는 다른 곳에서 찾은 영상으로 계속 만들어요. 확인을 마치면 다음부터 함께 찾아요.</span>
           </div>
         </div>
