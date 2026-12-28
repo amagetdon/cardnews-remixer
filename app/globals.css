@@ -1097,3 +1097,7 @@ input[type="range"] { width: 100%; height: 32px; accent-color: var(--primary); }
 @media (max-width: 420px) {
   .mode-btn { padding: 9px 2px; font-size: 0.86rem; letter-spacing: -0.04em; }
 }
+/* 휴대폰: 탭이 많으면(영상 5개) 화면 밖으로 밀리지 않게 줄을 바꾼다 */
+@media (max-width: 640px) {
+  .site-nav .site-tabs { flex-wrap: wrap; row-gap: 0; }
+}

@@ -13,11 +13,11 @@ import { canClean, cleanVideo, type OverlayFinder } from "@/lib/video/clean";
 import { breakKorean } from "@/lib/video/kbreak";
 import { planCuts, repeatedCuts, sceneWindows, type Cut } from "@/lib/video/shots";
 import { DEFAULT_SPEED, DEFAULT_VSPEED, VSPEEDS, ctaPlayedFull, forSpeech, layout, polish } from "@/lib/video/voice";
-import { editStyle, loadRefRhythm, rhythmMaxChars, rhythmPrompt, type EditStyleId } from "@/lib/video/prefs";
+import { DEFAULT_VOICE, OPT_KEY, OPT_KEY_OLD, editStyle, loadRefRhythm, rhythmMaxChars, rhythmPrompt, type EditStyleId } from "@/lib/video/prefs";
 import { CoverMaker, RefPick, StylePick, VoicePick } from "@/components/video/VideoExtras";
 import { allPersonas, lengthRange, loadPicked, savePicked, type Persona } from "@/lib/video/persona";
 import { HELPER_NAME, helperFetch, helperScore, helperSearch, helperShow, helperStatus } from "@/lib/video/helper";
-import { CTA_SECONDS, mixFound, rankFound, readableLines, type FoundVideo, type Line, type SearchTerms, type VideoPlan } from "@/lib/video/shared";
+import { CTA_SECONDS, mixFound, rankFound, readableLines, type FoundVideo, type Line, type SearchTerms, type VideoPlan, voiceLabel } from "@/lib/video/shared";
 import {
   AD_OFF_NOTICE,
   AD_TEXTS,
@@ -80,9 +80,8 @@ const SEARCH: { key: string; label: string; langs: ("ko" | "zh" | "en")[]; url: 
   { key: "xhs", label: "샤오홍슈", langs: ["zh"], url: (q) => `https://www.xiaohongshu.com/search_result?keyword=${encodeURIComponent(q)}&type=51` },
   { key: "douyin", label: "도우인", langs: ["zh"], url: (q) => `https://www.douyin.com/search/${encodeURIComponent(q)}?type=video` },
 ];
-const OPT_KEY = "video.options.v2"; // v2: 기본 댓글 키워드 '나도'
 type Options = { keyword: string; voice: string; narration: boolean; ad: boolean; autoPick: boolean; clean: boolean; speed: number; style: EditStyleId; vspeed: number; speedV?: number };
-const DEFAULT_OPT: Options = { keyword: "나도", voice: "coral", narration: true, ad: true, autoPick: true, clean: true, speed: DEFAULT_SPEED, style: "basic", vspeed: DEFAULT_VSPEED, speedV: 2 };
+const DEFAULT_OPT: Options = { keyword: "나도", voice: DEFAULT_VOICE, narration: true, ad: true, autoPick: true, clean: true, speed: DEFAULT_SPEED, style: "basic", vspeed: DEFAULT_VSPEED, speedV: 2 };
 /** 자동으로 고르는 소스 수 */
 const AUTO_PICK = 4; // 소스 3~4개면 영상 하나 충분 (캡컷 자동컷 경험)
 /** 박힌 글자가 이보다 많으면(화면 넓이×시간 비율) '글자 많은 영상'으로 보고 뒤로 보낸다 */
@@ -192,7 +191,7 @@ export default function VideoApp() {
       if (s) setOpt({ ...DEFAULT_OPT, ...s });
       else {
         // 예전 설정(v1)을 이어받되, 비어 있던 댓글 키워드는 새 기본('나도')으로
-        const old = JSON.parse(localStorage.getItem("video.options.v1") || "null");
+        const old = JSON.parse(localStorage.getItem(OPT_KEY_OLD) || "null");
         if (old) setOpt({ ...DEFAULT_OPT, ...old, keyword: old.keyword || DEFAULT_OPT.keyword });
       }
     } catch {}
@@ -867,6 +866,11 @@ export default function VideoApp() {
   const needKey = error && /API 연결|마이페이지/.test(error);
 
   const options = (
+    <>
+    <p className="vv-now">
+      🔊 AI 목소리: <b>{opt.narration ? voiceLabel(opt.voice) : "꺼짐"}</b>
+      <Link href="/video/voices">목소리 바꾸기 →</Link>
+    </p>
     <details className="vd-more">
       <summary>설정 (한 번 정하면 계속 그대로)</summary>
       <div className="vd-opts">
@@ -943,6 +947,7 @@ export default function VideoApp() {
         </label>
       </div>
     </details>
+    </>
   );
   const loading = showProg && !made;
 

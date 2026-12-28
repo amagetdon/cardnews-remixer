@@ -4,6 +4,8 @@
  *  - 편집 스타일 1~3 (컷 리듬·배치)
  *  - 예시(레퍼런스) 영상 리듬 — 처음 3초 컷 수, 평균 컷 길이
  */
+import { DEFAULT_SPEED } from "@/lib/video/voice";
+
 export type EditStyleId = "basic" | "fast" | "demo" | "beforeafter";
 export const EDIT_STYLES: { id: EditStyleId; name: string; desc: string; maxChars: number; gap: number; prompt: string }[] = [
   { id: "basic", name: "기본", desc: "자막 한 줄 = 한 컷, 무난한 속도", maxChars: 16, gap: 0.06, prompt: "" },
@@ -62,3 +64,22 @@ export function rhythmMaxChars(r: RefRhythm | null, speed: number): number | nul
   if (!r) return null;
   return Math.round(Math.min(16, Math.max(8, r.avgCut * 6.6 * speed * 1.1)));
 }
+
+/** 영상 만들기 설정(목소리·빠르기 등) 저장 칸. v2: 기본 댓글 키워드 '나도' */
+export const OPT_KEY = "video.options.v2";
+export const OPT_KEY_OLD = "video.options.v1";
+export const DEFAULT_VOICE = "coral";
+type SavedOpt = { voice?: string; speed?: number; speedV?: number; keyword?: string; narration?: boolean };
+const savedOpt = (): SavedOpt => {
+  const now = read<SavedOpt | null>(OPT_KEY, null);
+  if (now) return now;
+  const old = { ...read<SavedOpt>(OPT_KEY_OLD, {}) };
+  if (!old.keyword) delete old.keyword; // 비어 있던 키워드는 새 기본값을 쓰게 둔다
+  return old;
+};
+export const loadVoiceChoice = () => {
+  const o = savedOpt();
+  return { voice: o.voice || DEFAULT_VOICE, speed: (o.speedV && o.speed) || DEFAULT_SPEED };
+};
+/** 목소리만 바꿔 저장 (다른 설정은 그대로). 목소리를 골랐으니 'AI 목소리 넣기'도 켠다 */
+export const saveVoiceChoice = (voice: string) => localStorage.setItem(OPT_KEY, JSON.stringify({ ...savedOpt(), voice, narration: true }));

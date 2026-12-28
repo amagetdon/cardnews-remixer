@@ -106,3 +106,14 @@
 .vp-step em { font-style: normal; opacity: 0.6; text-align: center; }
 .vp-ro { opacity: 0.85; }
 @media (max-width: 760px) { .vp-wrap { grid-template-columns: 1fr; } .vp-list { position: static; } }
+/* 목소리 선택 */
+.vv-h { font-size: 1.1rem; margin: 28px 0 10px; }
+.vv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+.vv-card { display: grid; gap: 14px; padding: 16px; border: 2px solid rgba(127,127,127,0.25); border-radius: 14px; }
+.vv-card.on { border-color: var(--primary, #2b6fff); }
+.vv-card b { display: block; font-size: 1.05rem; }
+.vv-card small { opacity: 0.7; }
+.vv-btns { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; }
+.vv-btns .btn { white-space: nowrap; }
+.vv-now { margin: 0 0 10px; font-size: 0.95rem; }
+.vv-now a { margin-left: 8px; }
