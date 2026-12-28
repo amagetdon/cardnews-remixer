@@ -1,7 +1,7 @@
 /* 새 디자인(v2). 모든 규칙이 data-design="v2" 안에만 걸린다. 되돌리기: lib/design.ts */
 
-/* 바탕을 살짝 푸르게 깔아 흰 카드가 떠 보이게 */
-:root[data-design="v2"]:not([data-theme="dark"]):not(:has(.bio-public)) { --bg: #f3f6fc; --bg-soft: #e8eef9; --line: #dfe6f3; --shadow: 0 1px 2px rgba(20, 45, 110, 0.05), 0 6px 20px rgba(20, 45, 110, 0.06); --radius: 20px; --radius-sm: 14px; }
+/* 바탕은 흰색, 카드는 옅은 선과 그림자로 구분 */
+:root[data-design="v2"]:not([data-theme="dark"]):not(:has(.bio-public)) { --bg: #ffffff; --bg-soft: #f1f4fa; --line: #e1e7f1; --shadow: 0 1px 2px rgba(20, 45, 110, 0.05), 0 6px 20px rgba(20, 45, 110, 0.06); --radius: 20px; --radius-sm: 14px; }
 @media (prefers-color-scheme: dark) {
   :root[data-design="v2"]:not([data-theme="light"]):not(:has(.bio-public)) { --bg: #0e1117; --bg-soft: #171b24; --line: #262d3a; --shadow: 0 1px 2px rgba(0, 0, 0, 0.3); }
 }
@@ -41,7 +41,7 @@
 [data-design="v2"] .hero::before { content: ""; position: absolute; inset: 0; z-index: -2; background: 50% 22% / cover no-repeat; filter: brightness(0.82) contrast(1.1); }
 [data-design="v2"] .hero-photo::before { background-image: url("/studio/photo-bg.webp"); }
 [data-design="v2"] .hero-video::before { background-image: url("/studio/video-bg.webp"); }
-[data-design="v2"] .hero::after { content: ""; position: absolute; inset: 0; z-index: -1; background: #2b6fff; mix-blend-mode: multiply; }
+[data-design="v2"] .hero::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(to top, #020a24 0%, rgba(3, 14, 48, 0.86) 24%, rgba(6, 24, 78, 0.45) 52%, rgba(6, 24, 78, 0) 82%), #2b6fff; mix-blend-mode: multiply; }
 [data-design="v2"] .hero-in {
   max-width: 1160px; margin: 0 auto; padding: 56px 24px 0;
   display: grid; column-gap: 40px; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); grid-template-rows: auto 1fr;
