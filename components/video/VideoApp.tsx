@@ -1,5 +1,6 @@
 "use client";
 
+import { isOwnVoice, speakOwn } from "@/lib/video/own-voice";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -395,7 +396,10 @@ export default function VideoApp() {
           return ps.map((text, j) => ({ text, scene: (l.scene ?? l.start) + (j * Math.min(1.5, span)) / Math.max(1, ps.length) }));
         });
         // ② 줄마다 읽기 (영어는 읽는 소리로, 마침표·이모지 빼고). 마지막은 댓글 안내 — 따로 한 줄
-        const { audio } = await postJson<{ audio: string[] }>("/api/video/tts", { lines: [...parts.map((p) => forSpeech(p.text)), forSpeech(plan.cta)], voice: opt.voice });
+        const say = [...parts.map((p) => forSpeech(p.text)), forSpeech(plan.cta)];
+        const audio = isOwnVoice(opt.voice)
+          ? await speakOwn(say, opt.voice, (f, text) => prog.tick("voice", f * 0.6, text))
+          : (await postJson<{ audio: string[] }>("/api/video/tts", { lines: say, voice: opt.voice })).audio;
         prog.tick("voice", 0.6, "말 사이 빈 곳을 자르고 빠르기를 맞추는 중");
         const raw = audio.every(Boolean) ? await decodeClips(audio) : [];
         if (raw.length === parts.length + 1) {
@@ -962,7 +966,7 @@ export default function VideoApp() {
               <>
                 <b>{VIDEO_PROGRESS.meta[failAt].label} 단계에서 멈췄어요.</b>
                 <div>이유: {error}</div>
-                <div>고치는 법: {FIX[failAt]}</div>
+                <div>고치는 법: {failAt === "voice" && isOwnVoice(opt.voice) ? "1~2분 뒤 다시 눌러 보고, 계속 안 되면 설정의 'AI 목소리'에서 OpenAI 목소리를 골라 주세요." : FIX[failAt]}</div>
                 <div className="row">
                   <button className="btn btn-primary btn-sm" onClick={retry} disabled={running}>다시 각색하기 ▶</button>
                   {needKey && <Link className="btn btn-secondary btn-sm" href="/connect">API 연결로 가기 →</Link>}

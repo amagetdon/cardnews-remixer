@@ -26,6 +26,18 @@ export function withEnds(lines: { start: number; text: string; scene?: number }[
   return s.map((l, i) => ({ ...l, end: i + 1 < s.length ? Math.max(l.start + 0.6, s[i + 1].start) : last }));
 }
 
+/** 돈작가 목소리 — 돈작가 맥에서 Qwen3-TTS 로 읽는 무료 목소리. 실제 사람이 아니라 글로 설명해 만든 가상 목소리 (미리 듣기: public/voices) */
+export const OWN_VOICES = [
+  { id: "jia", label: "지아 · 밝고 친근한 여자" },
+  { id: "seoyeon", label: "서연 · 차분한 여자" },
+  { id: "haeun", label: "하은 · 발랄한 여자" },
+  { id: "mina", label: "민아 · 따뜻한 엄마 목소리" },
+  { id: "yuri", label: "유리 · 아나운서 여자" },
+  { id: "junho", label: "준호 · 활기찬 남자" },
+  { id: "doyun", label: "도윤 · 부드러운 남자" },
+  { id: "taesik", label: "태식 · 굵은 남자" },
+] as const;
+
 /** 목소리 (OpenAI TTS, 이용자 본인 키) */
 export const VOICES = [
   { id: "coral", label: "코랄 · 밝은 여자" },

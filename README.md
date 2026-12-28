@@ -13,11 +13,17 @@
 1. 영상 가져오기 — 릴스 링크(임베드 → GraphQL → r.jina.ai 순) 또는 파일 올리기, `/api/video/source` · `/api/video/file`
 2. 원본 글자 자리 찾기 — 브라우저 픽셀 분석 (`lib/shortform/detect.ts`, AI 안 씀)
 3. 대본·자막 — 장면 캡처 + 캡션 → 상단 제목·내레이션 줄·캡션 (`/api/video/plan`, `lib/video/script.ts`)
-4. AI 목소리 — OpenAI `gpt-4o-mini-tts`, 줄마다 (`/api/video/tts`)
+4. AI 목소리 — 돈작가 목소리(무료, 아래) 또는 OpenAI `gpt-4o-mini-tts`(본인 키, `/api/video/tts`), 줄마다
 5. 굽기 — 브라우저 캔버스 + MediaRecorder (원본 글자 가리기 + 새 자막 + 원본 소리 작게 + AI 목소리), 영상 길이만큼 걸림 (`lib/video/render.ts`)
 
 AI(대본·목소리)는 **각 이용자가 마이페이지에 넣은 OpenAI 키로만** 돕니다 (운영자 키 대납 없음). 사진 만들기와 같은 로그인·이용 코드가 필요합니다.
 댓글 키워드·목소리·[광고] 표시·AI 목소리 끄기는 '설정'에 한 번 넣으면 이 브라우저에 기억됩니다.
+
+### 돈작가 목소리 (무료, Qwen3-TTS)
+
+돈작가 맥(`~/donjakga-tts`)이 오픈소스 Qwen3-TTS 로 읽어 줍니다. 가상 목소리 8종이고 API 비용이 없습니다.
+브라우저 → `/api/voice/session`(회원 확인, 맥 주소 + 10분 이용권) → 맥 터널 `/jobs`(한 번에 한 명씩, 앞에 몇 명인지 표시). 맥은 `/api/voice/verify` 로 이용권을 확인합니다.
+맥 주소는 켤 때마다 바뀌어 `voice-server` 브랜치의 `voice-server.json` 에 올라갑니다. 맥이 꺼져 있으면 OpenAI 목소리를 고르라는 안내가 나옵니다.
 
 ### 인기 영상 (자동 수집)
 
