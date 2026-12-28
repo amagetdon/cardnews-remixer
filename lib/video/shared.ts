@@ -26,16 +26,32 @@ export function withEnds(lines: { start: number; text: string; scene?: number }[
   return s.map((l, i) => ({ ...l, end: i + 1 < s.length ? Math.max(l.start + 0.6, s[i + 1].start) : last }));
 }
 
-/** 돈작가 목소리 — 돈작가 맥에서 Qwen3-TTS 로 읽는 무료 목소리. 실제 사람이 아니라 글로 설명해 만든 가상 목소리 (미리 듣기: public/voices) */
+/** 돈작가 목소리 — 돈작가 맥에서 VoxCPM2 로 읽는 무료 목소리. 실제 사람이 아니라 글로 설명해 만든 가상 목소리 (미리 듣기: public/voices) */
 export const OWN_VOICES = [
-  { id: "jia", label: "지아 · 밝고 친근한 여자", base: 1.1 },
-  { id: "seoyeon", label: "서연 · 차분한 여자", base: 1.08 },
-  { id: "haeun", label: "하은 · 발랄한 여자", base: 1.15 },
-  { id: "mina", label: "민아 · 따뜻한 엄마 목소리", base: 1.15 },
-  { id: "yuri", label: "유리 · 아나운서 여자", base: 1.1 },
-  { id: "junho", label: "준호 · 활기찬 남자", base: 1.15 },
-  { id: "doyun", label: "도윤 · 부드러운 남자", base: 1 },
-  { id: "taesik", label: "태식 · 굵은 남자", base: 1.03 },
+  { id: "yuri", sex: "f", label: "유리 · 또박또박한 아나운서", base: 1.1 },
+  { id: "jia", sex: "f", label: "지아 · 밝고 친근한 언니", base: 1.1 },
+  { id: "seoyeon", sex: "f", label: "서연 · 차분한 내레이션", base: 1.08 },
+  { id: "haeun", sex: "f", label: "하은 · 발랄한 20대", base: 1.15 },
+  { id: "mina", sex: "f", label: "민아 · 따뜻한 엄마", base: 1.15 },
+  { id: "sua", sex: "f", label: "수아 · 통통 튀는 20대 초반", base: 1.03 },
+  { id: "naeun", sex: "f", label: "나은 · 똑 부러지는 리뷰어", base: 1.04 },
+  { id: "eunji", sex: "f", label: "은지 · 솔직한 동네 언니", base: 1.15 },
+  { id: "sunja", sex: "f", label: "순자 · 다정한 할머니", base: 1.15 },
+  { id: "doyun", sex: "m", label: "도윤 · 부드러운 30대", base: 1 },
+  { id: "junho", sex: "m", label: "준호 · 활기찬 리뷰어", base: 1.15 },
+  { id: "taesik", sex: "m", label: "태식 · 굵은 40대", base: 1.03 },
+  { id: "minjae", sex: "m", label: "민재 · 밝은 20대 초반", base: 0.92 },
+  { id: "hyunwoo", sex: "m", label: "현우 · 차분한 내레이션", base: 1.07 },
+  { id: "sungho", sex: "m", label: "성호 · 깊은 저음", base: 0.92 },
+  { id: "jihoon", sex: "m", label: "지훈 · 달콤한 저음", base: 1.09 },
+  { id: "kangmin", sex: "m", label: "강민 · 힘찬 홈쇼핑", base: 0.99 },
+  { id: "youngsu", sex: "m", label: "영수 · 푸근한 할아버지", base: 0.99 },
+] as const;
+
+/** 화면에서 나눠 보여 주는 묶음 */
+export const VOICE_GROUPS = [
+  { sex: "f", name: "여성" },
+  { sex: "m", name: "남성" },
 ] as const;
 
 /** 목소리마다 원래 말하는 빠르기가 달라서, 가장 자연스럽게 들리는 빠르기를 1배로 맞추는 값 */

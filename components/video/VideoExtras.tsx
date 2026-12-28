@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { OWN_VOICES } from "@/lib/video/shared";
+import { OWN_VOICES, VOICE_GROUPS } from "@/lib/video/shared";
 import { playVoice } from "@/lib/video/play-voice";
 import { DEFAULT_SPEED, SPEEDS } from "@/lib/video/voice";
 import { EDIT_STYLES, loadFavVoices, loadRefRhythm, saveFavVoices, saveRefRhythm, type RefRhythm } from "@/lib/video/prefs";
@@ -41,11 +41,15 @@ export function VoicePick({ voice, speed, disabled, onChange }: { voice: string;
         <span id="vd-voice-l">AI 목소리</span>
         <div className="row" style={{ gap: 6, flexWrap: "nowrap" }}>
           <select aria-labelledby="vd-voice-l" value={voice} onChange={(e) => onChange({ voice: e.target.value })} disabled={disabled} style={{ flex: 1 }}>
-            {list.map((v) => (
-              <option key={v.id} value={v.id}>
-                {fav.includes(v.id) ? "★ " : ""}
-                {v.label}
-              </option>
+            {VOICE_GROUPS.map((g) => (
+              <optgroup key={g.sex} label={`${g.name} 목소리`}>
+                {list.filter((v) => v.sex === g.sex).map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {fav.includes(v.id) ? "★ " : ""}
+                    {v.label}
+                  </option>
+                ))}
+              </optgroup>
             ))}
           </select>
           <button type="button" className="btn btn-secondary btn-sm" onClick={star} disabled={disabled} aria-pressed={fav.includes(voice)} title="즐겨찾기">
