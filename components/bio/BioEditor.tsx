@@ -19,6 +19,7 @@ import {
   type Content,
   type Theme,
 } from "@/lib/bio/types";
+import { isCoupang, isImageUrl, parseProductCode } from "@/lib/bio/paste";
 
 type Load = { kind: "loading" } | { kind: "error"; status: number; message: string } | { kind: "new" } | { kind: "ready" };
 type Section = "content" | "design" | "share" | "stats";
@@ -489,6 +490,9 @@ function ContentPanel({ content: c, update, flash }: { content: Content; update:
   );
 }
 
+const COUPANG_HINT =
+  "쿠팡은 링크만으로는 사진을 가져올 수 없어요. 둘 중 하나로 해 보세요. ① 쿠팡 파트너스에서 링크를 만들 때 '이미지'가 들어간 코드를 복사해서 이 칸에 붙여 넣기 (링크·사진이 한 번에 들어가요) ② 쿠팡 상품 사진에서 오른쪽 클릭 → '이미지 복사' → 이 칸을 누르고 붙여 넣기";
+
 const KIND: Record<Block["type"], string> = { link: "링크", product: "상품", text: "글", divider: "구분선", header: "소제목" };
 
 function summary(b: Block): string {
@@ -504,6 +508,11 @@ function BlockFields({ b, patch, flash }: { b: Block; patch: (p: Partial<Block>)
 
   const autofill = async (link: string, quiet = false) => {
     if (!link.trim()) return quiet ? undefined : setHint("먼저 상품 링크를 붙여 넣어 주세요.");
+    // 쿠팡은 상품 정보를 읽지 못하게 막아 둔다 — 헛걸음하지 않고 되는 방법을 바로 알려 준다
+    if (isCoupang(link)) {
+      if (b.type === "product") patch({ platform: "coupang" });
+      return setHint(COUPANG_HINT);
+    }
     setBusy(true);
     setHint("");
     try {
@@ -531,21 +540,51 @@ function BlockFields({ b, patch, flash }: { b: Block; patch: (p: Partial<Block>)
     }
   };
 
+  // 상품 칸 어디에 붙여 넣어도: 복사한 사진 → 올리기, 파트너스 이미지 코드 → 링크·사진·이름, 사진 주소 → 사진
+  const pasteProduct = (e: React.ClipboardEvent) => {
+    if (b.type !== "product") return;
+    const file = [...e.clipboardData.files].find((f) => f.type.startsWith("image/"));
+    const text = e.clipboardData.getData("text/plain").trim();
+    const code = parseProductCode(text);
+    if (code) {
+      e.preventDefault();
+      patch({ ...(code.url && { url: code.url, platform: guessPlatform(code.url) }), ...(code.image && { image: code.image }), ...(code.name && !b.name && { name: code.name }) } as Partial<Block>);
+      setHint("");
+      flash(code.image ? "링크와 사진을 넣었어요." : "링크를 넣었어요.");
+    } else if (file) {
+      e.preventDefault();
+      setBusy(true);
+      uploadFile(file)
+        .then((image) => {
+          patch({ image });
+          setHint("");
+          flash("복사한 사진을 넣었어요.");
+        })
+        .catch((err) => flash((err as Error).message))
+        .finally(() => setBusy(false));
+    } else if (isImageUrl(text)) {
+      e.preventDefault();
+      patch({ image: text });
+      setHint("");
+      flash("사진을 넣었어요.");
+    }
+  };
+
   if (b.type === "product")
     return (
-      <div className="stack bio-fields">
+      <div className="stack bio-fields" onPaste={pasteProduct}>
         <div>
           <label className="field-label">① 상품 링크 (쿠팡 파트너스 링크 등) *</label>
           <div className="bio-inline">
             <input
               type="url"
               inputMode="url"
-              placeholder="https://link.coupang.com/a/…"
+              placeholder="상품 링크 또는 쿠팡 파트너스 이미지 코드"
               value={b.url}
               onChange={(e) => patch({ url: e.target.value, platform: guessPlatform(e.target.value.startsWith("http") ? e.target.value : `https://${e.target.value}`) })}
               onPaste={(e) => {
                 const v = e.clipboardData.getData("text").trim();
-                if (v && !b.name) setTimeout(() => void autofill(v, true), 0);
+                if (v && !v.includes("<") && !isImageUrl(v) && (!b.name || (isCoupang(v) && !b.image))) setTimeout(() => void autofill(v, true), 0);
               }}
             />
             <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void autofill(b.url)}>

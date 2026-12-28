@@ -103,7 +103,9 @@ export async function POST(req: Request) {
     html = "";
   }
 
-  const title = meta(html, ["og:title", "twitter:title"]) || decode(html.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1] ?? "");
+  let title = meta(html, ["og:title", "twitter:title"]) || decode(html.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1] ?? "");
+  // 이동 안내·차단 화면의 제목이 상품 이름으로 들어가지 않게
+  if (/^(deeplink redirect|access denied|just a moment|attention required)/i.test(title)) title = "";
   let image = meta(html, ["og:image", "og:image:url", "twitter:image"]);
   if (image) {
     try {
