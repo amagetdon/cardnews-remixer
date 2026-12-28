@@ -674,32 +674,45 @@ export default function VideoApp() {
           keys.forEach((x) => seen.add(x));
           return !dup;
         })
-        .slice(0, 14);
-      const pool: (Src & { mess: number; sheet: string; same: number })[] = [];
+        .slice(0, 26);
+      type Cand = Src & { mess: number; moving: boolean; sheet: string; same: number };
+      const pool: Cand[] = [];
+      let got: Src[] = [];
       const BATCH = 3; // 세 개씩 같이 받는다
-      for (let k = 0; k < tries.length; k += BATCH) {
-        prog.tick("download", (k / tries.length) * 0.9, `후보 영상 살펴보는 중 ${k}/${tries.length} (글자·스티커 없는 깨끗한 영상 찾기)`);
-        const list = await Promise.all(tries.slice(k, k + BATCH).map((f) => fetchFound(f, () => {}).catch(() => null)));
-        for (const s of list) {
-          if (!s) continue;
-          const m = canMess ? await sourceMess(s.src).catch(() => null) : null;
-          pool.push({ ...s, mess: m ? m.score : (s.text ?? 0) * 1.5, sheet: m?.sheet ?? s.thumb, same: 3 });
+      const near = Math.max(1, Math.floor(a.frames.length / 4));
+      const ref = a.frames.filter((_, i) => i % near === 0).slice(0, 4).map((f) => f.small);
+      // 먼저 14개, 깨끗한 영상이 모자라면(떠다니는 워터마크·큰 자막으로 많이 걸러짐) 나머지도 살펴본다
+      for (const [from, to] of [[0, 14], [14, 26]]) {
+        const part = tries.slice(from, to);
+        const fresh: Cand[] = [];
+        for (let k = 0; k < part.length; k += BATCH) {
+          prog.tick("download", ((from + k) / tries.length) * 0.9, `후보 영상 살펴보는 중 ${from + k}/${tries.length} (글자·스티커·워터마크 없는 깨끗한 영상 찾기)`);
+          const list = await Promise.all(part.slice(k, k + BATCH).map((f) => fetchFound(f, () => {}).catch(() => null)));
+          for (const s of list) {
+            if (!s) continue;
+            const m = canMess ? await sourceMess(s.src).catch(() => null) : null;
+            fresh.push({ ...s, mess: m ? m.score : (s.text ?? 0) * 1.5, moving: !!m?.moving, sheet: m?.sheet ?? s.thumb, same: 3 });
+          }
         }
+        if (fresh.length) {
+          prog.tick("download", 0.92, "원본과 같은 제품인지 확인하는 중");
+          const { same } = await postJson<{ same: number[] }>("/api/video/match", { product: t.product, ref, sheets: fresh.map((x) => x.sheet) }).catch(() => ({ same: [] as number[] }));
+          fresh.forEach((x, i) => (x.same = same[i] ?? 3));
+          pool.push(...fresh);
+          console.info("[소스]", fresh.map((x) => `${x.name.slice(0, 30)} 지저분 ${x.mess.toFixed(3)}${x.moving ? " 떠다니는 워터마크" : ""} 같은제품 ${x.same}`));
+        }
+        const good = pool.filter((x) => x.same >= 3 && x.mess <= MESS_OK).sort((x, y) => y.same - x.same || x.mess - y.mess);
+        const soso = pool.filter((x) => x.same >= 3 && x.mess > MESS_OK && x.mess <= MESS_MAX).sort((x, y) => x.mess - y.mess);
+        const enough = () => got.length >= 2 && got.reduce((n, x) => n + x.duration, 0) >= 25;
+        got = good.slice(0, AUTO_PICK);
+        if (enough()) break;
+        if (to < tries.length) continue; // 글자 있는 영상을 섞기 전에 더 찾아본다
+        while (soso.length && got.length < AUTO_PICK && !enough()) got.push(soso.shift()!);
       }
       if (!pool.length) throw new Error("찾은 영상을 받지 못했어요.");
-      prog.tick("download", 0.92, "원본과 같은 제품인지 확인하는 중");
-      const near = Math.max(1, Math.floor(a.frames.length / 4));
-      const { same } = await postJson<{ same: number[] }>("/api/video/match", { product: t.product, ref: a.frames.filter((_, i) => i % near === 0).slice(0, 4).map((f) => f.small), sheets: pool.map((x) => x.sheet) }).catch(() => ({ same: [] as number[] }));
-      pool.forEach((x, i) => (x.same = same[i] ?? 3));
-      console.info("[소스]", pool.map((x) => `${x.name.slice(0, 30)} 지저분 ${x.mess.toFixed(3)} 같은제품 ${x.same}`));
-      const good = pool.filter((x) => x.same >= 3 && x.mess <= MESS_OK).sort((x, y) => y.same - x.same || x.mess - y.mess);
-      const soso = pool.filter((x) => x.same >= 3 && x.mess > MESS_OK && x.mess <= MESS_MAX).sort((x, y) => x.mess - y.mess);
-      const got: Src[] = good.slice(0, AUTO_PICK);
-      // 깨끗한 영상만으로 넉넉하면(2개 이상, 25초 이상) 글자 있는 것은 섞지 않는다
-      while (soso.length && got.length < AUTO_PICK && (got.length < 2 || got.reduce((n, x) => n + x.duration, 0) < 25)) got.push(soso.shift()!);
       // 쓸 만한 게 없으면 뭉개진 영상을 끝까지 만들지 말고 여기서 멈춰 직접 고르게 한다
       const none = !got.length;
-      if (none) got.push(...[...pool].sort((x, y) => y.same - x.same || x.mess - y.mess).slice(0, AUTO_PICK));
+      if (none) got.push(...[...pool].sort((x, y) => Number(x.moving) - Number(y.moving) || y.same - x.same || x.mess - y.mess).slice(0, AUTO_PICK));
       pool.filter((x) => !got.some((g) => g.id === x.id)).forEach((x) => URL.revokeObjectURL(x.src));
       if (!got.length) throw new Error("찾은 영상을 받지 못했어요.");
       prog.set("download", "done");

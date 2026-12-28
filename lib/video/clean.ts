@@ -282,7 +282,40 @@ function coverFrac(rs: Rect[], W: number, H: number): number {
   return hit / (G * G);
 }
 
-export type SourceMess = { score: number; text: number; stuck: number; blurBars: boolean; ratio: number; /** 장면 4개를 나란히 (같은 제품인지 볼 때) */ sheet: string };
+type Line = { from: number; to: number; at: (k: number) => { x: number; y: number }; w: number; h: number; hits: number };
+const onLine = (l: Line, k: number, boxes: Rect[], W: number, H: number) => {
+  const p = l.at(k);
+  return boxes.some((b) => Math.abs(b.x + b.w / 2 - p.x) < W * 0.05 && Math.abs(b.y + b.h / 2 - p.y) < H * 0.02 && b.h < l.h * 1.5 && b.h > l.h * 0.65 && b.w < l.w * 2.8 && b.w > l.w * 0.35);
+};
+/**
+ * 움직이는 워터마크 후보 — 흐릿한 계정 이름 같은 글자가 일정한 속도로 화면을 가로질러 떠다니는 것.
+ * 프레임마다 자리가 달라 지워도 자국이 남으므로 이런 영상은 쓰지 않는다.
+ * 두 장면의 글자 상자를 잇는 직선을 긋고, 다른 장면에서도 그 직선 위 제 시각 자리에 비슷한 글자가 있는지 센다. (장면 번호 k 는 소수도 됨)
+ */
+export function markLines(frames: Rect[][], W: number, H: number): Line[] {
+  const small = frames.map((f) => f.filter((b) => b.h > H * 0.02 && b.h < H * 0.065 && b.w < W * 0.45 && b.w > b.h * 1.5));
+  const lines: Line[] = [];
+  for (let i = 0; i < small.length; i++)
+    for (let j = i + 1; j < Math.min(small.length, i + 5); j++)
+      for (const a of small[i])
+        for (const b of small[j]) {
+          const ax = a.x + a.w / 2,
+            ay = a.y + a.h / 2;
+          const vx = (b.x + b.w / 2 - ax) / (j - i),
+            vy = (b.y + b.h / 2 - ay) / (j - i);
+          if (Math.hypot(vx / W, vy / H) < 0.04) continue; // 거의 제자리 = 붙박이 자막
+          const l: Line = { from: i, to: j, at: (k) => ({ x: ax + vx * (k - i), y: ay + vy * (k - i) }), w: Math.max(a.w, b.w), h: a.h, hits: 0 };
+          for (let k = i; k < small.length; k++) {
+            const p = l.at(k);
+            if (p.x < 0 || p.x > W || p.y < 0 || p.y > H) break;
+            if (onLine(l, k, small[k], W, H)) (l.hits++, (l.to = k));
+          }
+          if (l.hits >= 3) lines.push(l);
+        }
+  return lines.sort((a, b) => b.hits - a.hits || b.to - b.from - (a.to - a.from)).slice(0, 6);
+}
+
+export type SourceMess = { score: number; /** 떠다니는 워터마크 */ moving: boolean; text: number; stuck: number; blurBars: boolean; ratio: number; /** 장면 4개를 나란히 (같은 제품인지 볼 때) */ sheet: string };
 /** 이 점수까지는 깨끗한 소스로 본다 */
 export const MESS_OK = 0.06;
 /** 이보다 지저분하면 지워도 뭉개져서 쓰지 않는다 */
@@ -291,7 +324,7 @@ export const MESS_MAX = 0.15;
 /**
  * 소스가 얼마나 지저분한가 (0 = 깨끗) — 지우기보다 처음부터 깨끗한 영상을 고르려고 잰다.
  *  text: 글자가 덮은 넓이(가운뎃값), stuck: 장면이 바뀌어도 그대로 붙어 있는 스티커·테두리·로고 넓이,
- *  blurBars: 위아래 흐린 띠, ratio: 세로/가로 (9:16 = 1.78 에서 멀면 짜깁기한 화면)
+ *  moving: 화면을 떠다니는 워터마크(있으면 무조건 탈락), blurBars: 위아래 흐린 띠, ratio: 세로/가로 (9:16 = 1.78 에서 멀면 짜깁기한 화면)
  */
 export async function sourceMess(src: string): Promise<SourceMess> {
   const m = await loadDet();
@@ -304,12 +337,13 @@ export async function sourceMess(src: string): Promise<SourceMess> {
     v.onloadeddata = () => resolve();
     v.onerror = () => reject(new Error("영상을 열지 못했어요."));
   });
-  const N = 8;
-  const W = 540;
+  const N = 12;
+  const W = 720;
   const H = Math.round((W * v.videoHeight) / v.videoWidth);
   const c = new OffscreenCanvas(W, H);
   const cx = c.getContext("2d", { willReadFrequently: true })!;
   const texts: number[] = [];
+  const marks: Rect[][] = [];
   const bars: boolean[] = [];
   const grays: Float32Array[] = [];
   const SW = 200,
@@ -322,15 +356,17 @@ export async function sourceMess(src: string): Promise<SourceMess> {
     await seekTo(v, ((i + 0.5) * v.duration) / N);
     cx.drawImage(v, 0, 0, W, H);
     const img = cx.getImageData(0, 0, W, H);
-    texts.push(coverFrac((await detectText(m, img)).map((b) => b.text), W, H));
+    const found = (await detectText(m, img)).map((b) => b.text);
+    marks.push(found);
+    texts.push(coverFrac(found, W, H));
     bars.push(hasBlurBars(img));
-    if (i % 2) {
+    if (i % 3 === 1) {
       const k = Math.max(SW / W, SH / H);
       sx.save();
       sx.beginPath();
-      sx.rect(((i - 1) / 2) * SW, 0, SW, SH);
+      sx.rect(((i - 1) / 3) * SW, 0, SW, SH);
       sx.clip();
-      sx.drawImage(c, ((i - 1) / 2) * SW + (SW - W * k) / 2, (SH - H * k) / 2, W * k, H * k);
+      sx.drawImage(c, ((i - 1) / 3) * SW + (SW - W * k) / 2, (SH - H * k) / 2, W * k, H * k);
       sx.restore();
     }
     const g = new Float32Array(gw * gh);
@@ -340,6 +376,24 @@ export async function sourceMess(src: string): Promise<SourceMess> {
         g[y * gw + x] = (img.data[k] + img.data[k + 1] + img.data[k + 2]) / 3;
       }
     grays.push(g);
+  }
+  // 떠다니는 워터마크: 후보 직선마다 장면과 장면 사이도 들여다본다 — 진짜면 거기서도 직선 위에 있고, 우연히 맞은 상품 글자면 없다
+  let moving = false;
+  const mids = new Map<number, Rect[]>();
+  for (const l of markLines(marks, W, H)) {
+    let hit = l.hits,
+      all = l.to - l.from + 1;
+    for (let k = l.from + 0.5; k < l.to; k++) {
+      if (!mids.has(k)) {
+        await seekTo(v, ((k + 0.5) * v.duration) / N);
+        cx.drawImage(v, 0, 0, W, H);
+        mids.set(k, (await detectText(m, cx.getImageData(0, 0, W, H))).map((b) => b.text));
+      }
+      all++;
+      if (onLine(l, k, mids.get(k)!, W, H)) hit++;
+    }
+    if (hit >= 5 && hit / all >= 0.6) moving = true;
+    if (moving) break;
   }
   v.removeAttribute("src");
   v.load();
@@ -376,7 +430,7 @@ export async function sourceMess(src: string): Promise<SourceMess> {
     fr.onload = () => res(String(fr.result));
     fr.readAsDataURL(blob);
   });
-  return { score: text + stuck * 3 + (blurBars ? 0.2 : 0) + odd, text, stuck, blurBars, ratio, sheet };
+  return { score: text + stuck * 3 + (blurBars ? 0.2 : 0) + odd + (moving ? 1 : 0), moving, text, stuck, blurBars, ratio, sheet };
 }
 
 /** 위아래에 원본을 흐리게 늘린 띠가 있나 — 가운데는 또렷한데 맨 위·아래만 흐림 */
