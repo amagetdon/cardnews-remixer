@@ -104,3 +104,9 @@ a.strip-card:focus-visible { outline: 3px solid var(--primary); outline-offset: 
 
 /* 밑줄 메뉴: 아래 선 두께만큼 글자가 위로 밀리지 않게 */
 [data-design="v2"] .bio-tabs .tab { border-top: 2px solid transparent; }
+
+/* PC 첫 화면 캐릭터: 입력칸이 길어져도 늘 화면 아래쪽에 보이고, 영상 쪽은 그림 속 사람이 작아서 사진 쪽 얼굴 크기에 맞춰 키운다 */
+@media (min-width: 981px) {
+  [data-design="v2"] .hero-art { position: sticky; bottom: 0; }
+  [data-design="v2"] .hero-video .hero-art { justify-self: start; max-width: none; width: clamp(100%, calc(50% + 50vw - 324px), 127%); margin-left: -3%; }
+}
