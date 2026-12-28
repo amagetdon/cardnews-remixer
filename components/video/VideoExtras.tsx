@@ -2,15 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import { OWN_VOICES, VOICES } from "@/lib/video/shared";
-import { isOwnVoice, ownSample } from "@/lib/video/own-voice";
-import { DEFAULT_SPEED, SPEEDS, polish } from "@/lib/video/voice";
+import { playVoice } from "@/lib/video/play-voice";
+import { DEFAULT_SPEED, SPEEDS } from "@/lib/video/voice";
 import { EDIT_STYLES, loadFavVoices, loadRefRhythm, saveFavVoices, saveRefRhythm, type RefRhythm } from "@/lib/video/prefs";
 import { measureRhythm } from "@/lib/video/rhythm";
 import { VH, VW, drawStyledText, loadActiveVideoTemplate, loadWatermark } from "@/lib/video/style";
 import { drawComposite, makeLayer, type Box } from "@/lib/shortform/client";
 import { loadFonts } from "@/lib/webfonts";
 
-const SAMPLE = "안녕하세요 이 목소리로 쇼츠를 읽어 드릴게요";
 
 /** 목소리 고르기 — 즐겨찾기(★)가 위로, 미리 듣기(내 키로 한 줄), 빠르기 0.7~1.5 */
 export function VoicePick({ voice, speed, disabled, onChange }: { voice: string; speed: number; disabled?: boolean; onChange: (v: { voice?: string; speed?: number }) => void }) {
@@ -32,28 +31,7 @@ export function VoicePick({ voice, speed, disabled, onChange }: { voice: string;
     setBusy(true);
     setErr(null);
     try {
-      let bytes: ArrayBuffer;
-      if (isOwnVoice(voice)) {
-        // 돈작가 목소리는 미리 만들어 둔 샘플을 바로 들려준다 (맥을 부르지 않음)
-        const r = await fetch(ownSample(voice));
-        if (!r.ok) throw new Error("미리 듣기를 못 했어요.");
-        bytes = await r.arrayBuffer();
-      } else {
-        const r = await fetch("/api/video/tts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lines: [SAMPLE], voice }) });
-        const j = await r.json();
-        if (!r.ok || !j.audio?.[0]) throw new Error(j.error || "미리 듣기를 못 했어요.");
-        bytes = Uint8Array.from(atob(j.audio[0]), (c) => c.charCodeAt(0)).buffer;
-      }
-      const ac = new AudioContext();
-      const buf = await ac.decodeAudioData(bytes);
-      const y = polish(buf.getChannelData(0), buf.sampleRate, speed);
-      const nb = new AudioBuffer({ length: Math.max(1, y.length), sampleRate: buf.sampleRate, numberOfChannels: 1 });
-      nb.copyToChannel(y as Float32Array<ArrayBuffer>, 0);
-      const s = ac.createBufferSource();
-      s.buffer = nb;
-      s.connect(ac.destination);
-      s.onended = () => void ac.close();
-      s.start();
+      await playVoice(voice, speed, () => setBusy(false));
     } catch (e) {
       setErr((e as Error).message);
     } finally {

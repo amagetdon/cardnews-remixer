@@ -54,6 +54,7 @@ export const VOICES = [
   { id: "alloy", label: "얼로이 · 중성" },
 ] as const;
 export type VoiceId = (typeof VOICES)[number]["id"];
+export const voiceLabel = (id: string) => [...OWN_VOICES, ...VOICES].find((v) => v.id === id)?.label ?? id;
 
 /** 소스 찾기 검색어 (한국어·중국어·영어) */
 export type SearchTerms = { product: string; ko: string[]; zh: string[]; en: string[]; tags?: string[] };
