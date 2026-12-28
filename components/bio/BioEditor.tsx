@@ -369,14 +369,35 @@ function ContentPanel({ content: c, update, flash }: { content: Content; update:
       [arr[i], arr[j]] = [arr[j], arr[i]];
       return { ...c, blocks: arr };
     });
+  // 확인 창 대신 바로 지우고 '되돌리기'를 보여 준다 (확인 창은 떠 있는 동안 화면 전체가 멈춘다)
+  const [undo, setUndo] = useState<{ b: Block; i: number } | null>(null);
+  const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => void (undoTimer.current && clearTimeout(undoTimer.current)), []);
   const remove = (id: string) => {
-    if (!window.confirm("이 항목을 지울까요? 지우면 되돌릴 수 없어요.\n(잠깐 안 보이게만 하려면 '숨기기'를 누르세요)")) return;
+    const i = c.blocks.findIndex((b) => b.id === id);
+    if (i < 0) return;
+    setUndo({ b: c.blocks[i], i });
+    if (undoTimer.current) clearTimeout(undoTimer.current);
+    undoTimer.current = setTimeout(() => setUndo(null), 10_000);
     update((c) => ({ ...c, blocks: c.blocks.filter((b) => b.id !== id) }));
-    flash("지웠어요.");
+  };
+  const restore = () => {
+    if (!undo) return;
+    if (undoTimer.current) clearTimeout(undoTimer.current);
+    update((c) => (c.blocks.some((b) => b.id === undo.b.id) ? c : { ...c, blocks: [...c.blocks.slice(0, undo.i), undo.b, ...c.blocks.slice(undo.i)] }));
+    setUndo(null);
   };
 
   return (
     <div className="stack">
+      {undo && (
+        <div className="bio-toast bio-undo" role="status">
+          <span>‘{summary(undo.b).slice(0, 20)}’ 지웠어요</span>
+          <button type="button" onClick={restore}>
+            되돌리기
+          </button>
+        </div>
+      )}
       <section className="card bio-section">
         <h2>👤 프로필</h2>
         <div className="bio-profile-edit">
