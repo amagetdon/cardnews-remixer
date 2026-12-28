@@ -356,7 +356,12 @@ function ContentPanel({ content: c, update, flash }: { content: Content; update:
   const [open, setOpen] = useState<string | null>(null);
 
   const add = (b: Block) => {
-    update((c) => ({ ...c, blocks: [...c.blocks, b] }));
+    // 가장 최근에 넣은 것이 위로: 같은 종류(상품·링크)가 있으면 그 맨 앞, 없으면 맨 위 (위쪽 소제목·구분선과 떨어지지 않게)
+    update((c) => {
+      const first = b.type === "product" || b.type === "link" ? c.blocks.findIndex((x) => x.type === b.type) : -1;
+      const at = Math.max(0, first);
+      return { ...c, blocks: [...c.blocks.slice(0, at), b, ...c.blocks.slice(at)] };
+    });
     setOpen(b.id);
     setTimeout(() => document.getElementById(`blk-${b.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
   };
@@ -448,7 +453,7 @@ function ContentPanel({ content: c, update, flash }: { content: Content; update:
 
       <section className="card bio-section">
         <h2>🔗 링크 · 🛍️ 상품</h2>
-        <p className="muted small">위아래 화살표로 순서를 바꿀 수 있어요. 붙어 있는 상품끼리는 한 묶음으로 보여요.</p>
+        <p className="muted small">새로 넣은 상품·링크가 앞에 보여요. 위아래 화살표로 순서를 바꿀 수 있어요. 붙어 있는 상품끼리는 한 묶음으로 보여요.</p>
         <div className="bio-add-row">
           <button className="btn btn-primary" onClick={() => add({ id: newId(), type: "product", hidden: false, name: "", image: "", price: "", url: "", platform: "coupang", desc: "" })}>
             + 상품 넣기
