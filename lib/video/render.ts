@@ -281,15 +281,15 @@ export async function renderEdited(
   return { blob: new Blob(chunks, { type: mime.split(";")[0] }), ext, stall };
 }
 
-/** 완성 영상의 소리에서 말 사이 빈 곳(0.3초 넘는 무음) 찾기 — 자동 검사 */
+/** 완성 영상의 소리에서 말 사이 빈 곳(0.15초 넘는 무음) 찾기 — 자동 검사 */
 export async function checkSilence(blob: Blob): Promise<{ gaps: { start: number; end: number }[]; length: number; lastVoiceEnd: number } | null> {
   try {
-    const { innerSilences, voicedChunks } = await import("./voice");
+    const { voiceGaps, voicedChunks } = await import("./voice");
     const ac = new OfflineAudioContext(1, 44100, 44100);
     const buf = await ac.decodeAudioData(await blob.arrayBuffer());
     const x = buf.getChannelData(0);
     const ch = voicedChunks(x, buf.sampleRate, { ratio: 0.03, minSilence: 0.05, pad: 0, win: 0.01 });
-    return { gaps: innerSilences(x, buf.sampleRate, 0.3), length: buf.duration, lastVoiceEnd: ch.length ? ch[ch.length - 1][1] / buf.sampleRate : 0 };
+    return { gaps: voiceGaps(x, buf.sampleRate, 0.15), length: buf.duration, lastVoiceEnd: ch.length ? ch[ch.length - 1][1] / buf.sampleRate : 0 };
   } catch {
     return null;
   }
