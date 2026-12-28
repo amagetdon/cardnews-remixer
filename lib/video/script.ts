@@ -4,7 +4,7 @@ import { z } from "zod";
 import { TEXT_MODEL, isMockMode, openai } from "@/lib/openai";
 import { copiedRun } from "./persona";
 import { tidyCaption } from "./quality";
-import { ctaText, withEnds, type VideoPlan, type VoiceId } from "./shared";
+import { ctaText, withEnds, type VideoPlan } from "./shared";
 export * from "./shared";
 
 /**
@@ -110,48 +110,3 @@ export async function makeVideoPlan(p: {
   return { hook: out.hook.slice(0, 2), lines: withEnds(out.lines.slice(0, 30), d), caption: tidyCaption(out.caption, cta), cta };
 }
 
-export async function speakLines(texts: string[], voice: VoiceId): Promise<string[]> {
-  if (isMockMode()) {
-    // 개발용: 맥이면 MOCK_TTS_SAY=1 로 진짜 한국어 목소리(macOS say, 앞뒤·중간 쉼 포함)를 써서 무음 자르기·빠르기를 시험한다
-    if (process.env.MOCK_TTS_SAY === "1" && process.platform === "darwin") return Promise.all(texts.map((t) => sayWav(t)));
-    return texts.map((t) => mockWav(0.25 * t.length));
-  }
-  const client = openai({ maxRetries: 2, timeout: 60_000 });
-  return Promise.all(
-    texts.map(async (t) => {
-      const r = await client.audio.speech.create({
-        model: "gpt-4o-mini-tts",
-        voice,
-        input: t,
-        instructions: "한국어 쇼핑 쇼츠 내레이션. 밝고 빠르게, 친한 언니가 추천하듯 생기 있게. 문장 끝을 늘이지 말 것.",
-        response_format: "mp3",
-        speed: 1, // 빠르기는 브라우저에서 음 높이 그대로 1.4배(설정)로 바꾼다 (lib/video/voice.ts)
-      });
-      return Buffer.from(await r.arrayBuffer()).toString("base64");
-    }),
-  );
-}
-
-async function sayWav(text: string): Promise<string> {
-  const { execFile } = await import("node:child_process");
-  const { readFile, rm } = await import("node:fs/promises");
-  const { tmpdir } = await import("node:os");
-  const file = `${tmpdir()}/say-${Date.now()}-${Math.random().toString(36).slice(2)}.wav`;
-  // 앞뒤 쉼과 문장 안 쉼(쉼표)을 일부러 넣어 실제 TTS 처럼
-  await new Promise<void>((ok, no) => execFile("say", ["-v", "Yuna", "-o", file, "--file-format=WAVE", "--data-format=LEI16@24000", `[[slnc 400]] ${text.replace(/ /, ", ")} [[slnc 500]]`], (e) => (e ? no(e) : ok())));
-  const b = await readFile(file);
-  await rm(file, { force: true });
-  return b.toString("base64");
-}
-
-/** 데모 모드용 — 글자 수만큼 길이의 작은 삐 소리(WAV). AI 를 부르지 않고 목소리 섞기를 시험한다 */
-function mockWav(sec: number): string {
-  const rate = 16000;
-  const n = Math.round(Math.min(6, Math.max(0.5, sec)) * rate);
-  const buf = Buffer.alloc(44 + n * 2);
-  buf.write("RIFF", 0); buf.writeUInt32LE(36 + n * 2, 4); buf.write("WAVE", 8); buf.write("fmt ", 12);
-  buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22); buf.writeUInt32LE(rate, 24);
-  buf.writeUInt32LE(rate * 2, 28); buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34); buf.write("data", 36); buf.writeUInt32LE(n * 2, 40);
-  for (let i = 0; i < n; i++) buf.writeInt16LE(Math.round(Math.sin((i / rate) * 2 * Math.PI * 440) * 3000), 44 + i * 2);
-  return buf.toString("base64");
-}

@@ -1,11 +1,11 @@
 import { OWN_VOICES } from "@/lib/video/shared";
 
-/** 돈작가 목소리인지 (맥에서 읽는 무료 목소리). 아니면 OpenAI 목소리 */
+/** 지금 있는 목소리인지 (돈작가 맥에서 읽는 무료 목소리) */
 export const isOwnVoice = (id: string) => OWN_VOICES.some((v) => v.id === id);
 export const ownSample = (id: string) => `/voices/${id}.mp3`;
 
 type JobState = { status: "wait" | "run" | "done" | "fail"; ahead: number; done: number; total: number; error?: string | null; audio?: string[] };
-const OFF = "돈작가 목소리에 연결하지 못했어요. 잠시 뒤에 다시 하거나 'OpenAI 목소리'를 골라 주세요.";
+const OFF = "돈작가 목소리에 연결하지 못했어요. 1~2분 뒤에 다시 눌러 주세요.";
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const r = await fetch(url, { ...init, signal: AbortSignal.timeout(25_000) }).catch(() => null);

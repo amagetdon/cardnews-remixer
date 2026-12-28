@@ -20,7 +20,7 @@ export async function POST() {
   try {
     const user = await requireVideo();
     const url = await serverUrl();
-    if (!url) throw new UserFacingError("지금은 돈작가 목소리가 쉬고 있어요. 'OpenAI 목소리'를 골라 주세요.");
+    if (!url) throw new UserFacingError("지금은 돈작가 목소리가 쉬고 있어요. 잠시 뒤에 다시 눌러 주세요.");
     return NextResponse.json({ url, ticket: makeTicket(user?.id ?? "local") }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return videoFail(e, "voice-session");

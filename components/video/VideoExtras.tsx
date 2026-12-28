@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { OWN_VOICES, VOICES } from "@/lib/video/shared";
+import { OWN_VOICES } from "@/lib/video/shared";
 import { playVoice } from "@/lib/video/play-voice";
 import { DEFAULT_SPEED, SPEEDS } from "@/lib/video/voice";
 import { EDIT_STYLES, loadFavVoices, loadRefRhythm, saveFavVoices, saveRefRhythm, type RefRhythm } from "@/lib/video/prefs";
@@ -11,17 +11,14 @@ import { drawComposite, makeLayer, type Box } from "@/lib/shortform/client";
 import { loadFonts } from "@/lib/webfonts";
 
 
-/** 목소리 고르기 — 즐겨찾기(★)가 위로, 미리 듣기(내 키로 한 줄), 빠르기 0.7~1.5 */
+/** 목소리 고르기 — 즐겨찾기(★)가 위로, 미리 듣기(무료 샘플), 빠르기 0.7~1.5 */
 export function VoicePick({ voice, speed, disabled, onChange }: { voice: string; speed: number; disabled?: boolean; onChange: (v: { voice?: string; speed?: number }) => void }) {
   const [fav, setFav] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => setFav(loadFavVoices()), []);
   const byFav = <T extends { id: string }>(l: readonly T[]) => [...l].sort((a, b) => Number(fav.includes(b.id)) - Number(fav.includes(a.id)));
-  const groups = [
-    { name: "돈작가 목소리 (무료)", list: byFav(OWN_VOICES) },
-    { name: "OpenAI 목소리 (내 키 사용)", list: byFav(VOICES) },
-  ];
+  const list = byFav(OWN_VOICES);
   const star = () => {
     const next = fav.includes(voice) ? fav.filter((x) => x !== voice) : [...fav, voice];
     setFav(next);
@@ -44,15 +41,11 @@ export function VoicePick({ voice, speed, disabled, onChange }: { voice: string;
         <span id="vd-voice-l">AI 목소리</span>
         <div className="row" style={{ gap: 6, flexWrap: "nowrap" }}>
           <select aria-labelledby="vd-voice-l" value={voice} onChange={(e) => onChange({ voice: e.target.value })} disabled={disabled} style={{ flex: 1 }}>
-            {groups.map((g) => (
-              <optgroup key={g.name} label={g.name}>
-                {g.list.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {fav.includes(v.id) ? "★ " : ""}
-                    {v.label}
-                  </option>
-                ))}
-              </optgroup>
+            {list.map((v) => (
+              <option key={v.id} value={v.id}>
+                {fav.includes(v.id) ? "★ " : ""}
+                {v.label}
+              </option>
             ))}
           </select>
           <button type="button" className="btn btn-secondary btn-sm" onClick={star} disabled={disabled} aria-pressed={fav.includes(voice)} title="즐겨찾기">

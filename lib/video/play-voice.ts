@@ -1,7 +1,6 @@
-import { isOwnVoice, ownSample } from "@/lib/video/own-voice";
+import { ownSample } from "@/lib/video/own-voice";
 import { polish } from "@/lib/video/voice";
 
-const SAMPLE = "안녕하세요 이 목소리로 쇼츠를 읽어 드릴게요";
 let stopNow: (() => void) | null = null;
 let turn = 0;
 
@@ -17,18 +16,10 @@ export async function playVoice(voice: string, speed: number, onStart?: () => vo
   const me = turn;
   const ac = new AudioContext(); // 아이폰은 누른 바로 그때 만들어야 소리가 난다
   try {
-    let bytes: ArrayBuffer;
-    if (isOwnVoice(voice)) {
-      // 돈작가 목소리는 미리 만들어 둔 샘플을 바로 들려준다 (맥을 부르지 않음)
-      const r = await fetch(ownSample(voice));
-      if (!r.ok) throw new Error("미리 듣기를 못 했어요.");
-      bytes = await r.arrayBuffer();
-    } else {
-      const r = await fetch("/api/video/tts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lines: [SAMPLE], voice }) });
-      const j = await r.json();
-      if (!r.ok || !j.audio?.[0]) throw new Error(j.error || "미리 듣기를 못 했어요.");
-      bytes = Uint8Array.from(atob(j.audio[0]), (c) => c.charCodeAt(0)).buffer;
-    }
+    // 미리 만들어 둔 샘플을 바로 들려준다 (맥을 부르지 않음)
+    const r = await fetch(ownSample(voice));
+    if (!r.ok) throw new Error("미리 듣기를 못 했어요.");
+    const bytes = await r.arrayBuffer();
     const buf = await ac.decodeAudioData(bytes);
     if (me !== turn) return;
     const y = polish(buf.getChannelData(0), buf.sampleRate, speed);
