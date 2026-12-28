@@ -594,7 +594,14 @@ function BlockFields({ b, patch, flash }: { b: Block; patch: (p: Partial<Block>)
     const html = d.getData("text/html");
     const text = d.getData("text/plain").trim();
     const file = [...d.files].find((f) => f.type.startsWith("image/")) ?? null;
-    if (!parseCoupangPage(html) && !parseProductCode(text) && !file && !isImageUrl(text)) return; // 보통 글은 그대로 붙여 넣기
+    if (!parseCoupangPage(html) && !parseProductCode(text) && !file && !isImageUrl(text)) {
+      // 보통 글은 칸에 그대로 붙여 넣는다. 다만 쿠팡 사진을 기다리는 중이면 왜 안 들어갔는지 알려 준다
+      const el = document.activeElement;
+      const typing = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
+      if (!typing && isCoupang(b.url) && !b.image)
+        setHint(`지금 복사된 것은 쿠팡 상품 화면이 아니에요. 쿠팡 화면의 빈 곳을 한 번 누르고 ${modKey()}+A, ${modKey()}+C 를 누른 다음 다시 붙여 넣어 주세요.`);
+      return;
+    }
     e.preventDefault();
     void take({ html, text, file });
   };
@@ -638,7 +645,7 @@ function BlockFields({ b, patch, flash }: { b: Block; patch: (p: Partial<Block>)
                   1. 쿠팡 상품 열기
                 </a>
                 <p>
-                  2. 쿠팡 화면에서 <kbd>{modKey()}</kbd> + <kbd>A</kbd>, 이어서 <kbd>{modKey()}</kbd> + <kbd>C</kbd>
+                  2. 쿠팡 화면의 <strong>빈 곳을 한 번 누르고</strong> <kbd>{modKey()}</kbd> + <kbd>A</kbd>, 이어서 <kbd>{modKey()}</kbd> + <kbd>C</kbd>
                 </p>
                 <p>
                   3. 여기로 돌아와서 <kbd>{modKey()}</kbd> + <kbd>V</kbd> 누르면 끝
