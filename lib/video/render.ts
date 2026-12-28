@@ -2,6 +2,7 @@
 
 import { H, W, drawComposite, loadVideo, makeLayer, pickMime, type Overlay } from "@/lib/shortform/client";
 import type { Line } from "./shared";
+import { holdPlay, playOrWait, wasPaused } from "./tab-wait";
 
 /** base64 mp3 들 → 오디오 버퍼 (길이 재기 + 녹화 때 섞기) */
 export async function decodeClips(b64: string[]): Promise<AudioBuffer[]> {
@@ -68,7 +69,7 @@ export async function renderVideo(
   };
   draw();
   rec.start(500);
-  await v.play();
+  await playOrWait(v, rec, ac);
   if (narration && ac && dest) {
     const t0 = ac.currentTime - v.currentTime;
     narration.clips.forEach((buf, i) => {
@@ -80,10 +81,11 @@ export async function renderVideo(
       s.start(Math.max(ac.currentTime, t0 + l.start));
     });
   }
-  await new Promise<void>((resolve) => {
+  await new Promise<void>((resolve, reject) => {
     const tick = () => {
       draw();
       if (v.ended) return resolve();
+      if (wasPaused(v)) return void holdPlay(v, rec, ac).then(() => nextFrame(tick), reject);
       nextFrame(tick);
     };
     nextFrame(tick);
@@ -212,7 +214,7 @@ export async function renderEdited(
   };
   draw(0);
   rec.start(500);
-  await active.play();
+  await playOrWait(active, rec, ac);
   const t0 = ac.currentTime + 0.05;
   narration.clips.forEach((buf, i) => {
     const l = narration.lines[i];
@@ -224,7 +226,7 @@ export async function renderEdited(
   });
   let lastTick = performance.now();
   let stall = 0;
-  await new Promise<void>((resolve) => {
+  await new Promise<void>((resolve, reject) => {
     const tick = () => {
       const now = performance.now();
       stall = Math.max(stall, (now - lastTick) / 1000);
@@ -238,7 +240,7 @@ export async function renderEdited(
         const next = active === vids[0] ? vids[1] : vids[0];
         const prev = active;
         if (Math.abs(next.currentTime - cuts[k].from) > 0.15) next.currentTime = cuts[k].from;
-        void next.play();
+        next.play().catch(() => {});
         active = next;
         prev.pause();
         cur = k;
@@ -247,9 +249,15 @@ export async function renderEdited(
       // 소스 끝에 닿으면 멈춘 화면 대신 처음부터 (보통은 컷이 먼저 바뀐다)
       if (active.ended) {
         active.currentTime = 0;
-        void active.play();
+        active.play().catch(() => {});
       }
       draw(Math.max(0, t));
+      if (wasPaused(active))
+        return void holdPlay(active, rec, ac).then(() => {
+          lastTick = performance.now();
+          stall = Math.max(stall, 9); // 이어 붙은 자리에서 목소리가 0.2~0.5초 끊긴다 → '멈춤'으로 알려 돌아온 뒤 한 번 다시 굽게 한다
+          nextFrame(tick);
+        }, reject);
       nextFrame(tick);
     };
     nextFrame(tick);
