@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Editor from "@/components/Editor";
 import ProgressPanel, { useProgress } from "@/components/ProgressPanel";
 import Link from "next/link";
+import StudioHero from "@/components/studio/StudioHero";
 import { DIRTY_ATTR } from "@/components/SiteNav";
 import { prepareImages, type PreparedImage } from "@/lib/client-images";
 import { IMAGE_GEN_ENABLED, makeAiPhoto } from "@/lib/slide-image";
@@ -309,10 +310,7 @@ export default function Home() {
       )}
 
       {step === "home" && (
-        <>
-          <h1>사진 콘텐츠 만들기</h1>
-          {gateNotice}
-          <p className="lead">주소만 넣으면 새 사진·새 글로 다시 만들어 드려요.</p>
+        <StudioHero kind="photo" title="사진 콘텐츠 만들기" lead="주소만 넣으면 새 사진·새 글로 다시 만들어 드려요." notice={gateNotice}>
 
           {error && <div className="notice notice-error" role="alert">{error}</div>}
 
@@ -341,7 +339,7 @@ export default function Home() {
               주소로 안 되나요? 사진을 직접 올려서 만들기
             </button>
           </div>
-        </>
+        </StudioHero>
       )}
 
       {step === "manual" && (
