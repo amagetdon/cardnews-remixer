@@ -88,17 +88,29 @@ export async function canClean(): Promise<boolean> {
   }
 }
 
+let detP: Promise<{ ort: Ort; det: OrtSession }> | null = null;
+/** 글자 찾기 모델만 (2.4MB) — 소스 고를 때 */
+function loadDet(onFrac: (f: number) => void = () => {}) {
+  detP ??= (async () => {
+    const ort = await loadOrt();
+    ort.env.wasm.numThreads = 1;
+    const det = await ort.InferenceSession.create(await modelBytes(DET_URL, onFrac), { executionProviders: ["webgpu"] });
+    return { ort, det };
+  })().catch((e) => {
+    detP = null;
+    throw e;
+  });
+  return detP;
+}
 let modelsP: Promise<{ ort: Ort; det: OrtSession; mig: OrtSession }> | null = null;
 function loadModels(onFrac: (f: number) => void) {
   modelsP ??= (async () => {
-    const ort = await loadOrt();
-    ort.env.wasm.numThreads = 1;
     let a = 0,
       b = 0;
     const tick = () => onFrac(a * 0.08 + b * 0.92);
-    const [detB, migB] = await Promise.all([modelBytes(DET_URL, (f) => ((a = f), tick())), modelBytes(MIGAN_URL, (f) => ((b = f), tick()))]);
-    const opts = { executionProviders: ["webgpu"] };
-    const [det, mig] = await Promise.all([ort.InferenceSession.create(detB, opts), ort.InferenceSession.create(migB, opts)]);
+    const { ort, det } = await loadDet((f) => ((a = f), tick()));
+    const migB = await modelBytes(MIGAN_URL, (f) => ((b = f), tick()));
+    const mig = await ort.InferenceSession.create(migB, { executionProviders: ["webgpu"] });
     return { ort, det, mig };
   })().catch((e) => {
     modelsP = null;
@@ -251,6 +263,137 @@ function growPlate(img: ImageData, r: Rect): Rect | null {
   return clampRect({ x: x0 - m, y: y0 - m, w: x1 - x0 + m * 2, h: y1 - y0 + m * 2 }, w, h);
 }
 
+/** 상자들이 화면(가운데 9:16, 실제로 쓰이는 부분)을 덮는 비율 0~1 — 겹친 곳은 한 번만 */
+function coverFrac(rs: Rect[], W: number, H: number): number {
+  const vw = Math.min(W, (H * 9) / 16),
+    vh = Math.min(H, (W * 16) / 9);
+  const x0 = (W - vw) / 2,
+    y0 = (H - vh) / 2;
+  const G = 48;
+  let hit = 0;
+  for (let j = 0; j < G; j++)
+    for (let i = 0; i < G; i++) {
+      const x = x0 + ((i + 0.5) * vw) / G,
+        y = y0 + ((j + 0.5) * vh) / G;
+      if (rs.some((r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)) hit++;
+    }
+  return hit / (G * G);
+}
+
+export type SourceMess = { score: number; text: number; stuck: number; blurBars: boolean; ratio: number; /** 장면 4개를 나란히 (같은 제품인지 볼 때) */ sheet: string };
+/** 이 점수까지는 깨끗한 소스로 본다 */
+export const MESS_OK = 0.06;
+/** 이보다 지저분하면 지워도 뭉개져서 쓰지 않는다 */
+export const MESS_MAX = 0.15;
+
+/**
+ * 소스가 얼마나 지저분한가 (0 = 깨끗) — 지우기보다 처음부터 깨끗한 영상을 고르려고 잰다.
+ *  text: 글자가 덮은 넓이(가운뎃값), stuck: 장면이 바뀌어도 그대로 붙어 있는 스티커·테두리·로고 넓이,
+ *  blurBars: 위아래 흐린 띠, ratio: 세로/가로 (9:16 = 1.78 에서 멀면 짜깁기한 화면)
+ */
+export async function sourceMess(src: string): Promise<SourceMess> {
+  const m = await loadDet();
+  const v = document.createElement("video");
+  v.muted = true;
+  v.playsInline = true;
+  v.preload = "auto";
+  v.src = src;
+  await new Promise<void>((resolve, reject) => {
+    v.onloadeddata = () => resolve();
+    v.onerror = () => reject(new Error("영상을 열지 못했어요."));
+  });
+  const N = 8;
+  const W = 540;
+  const H = Math.round((W * v.videoHeight) / v.videoWidth);
+  const c = new OffscreenCanvas(W, H);
+  const cx = c.getContext("2d", { willReadFrequently: true })!;
+  const texts: number[] = [];
+  const bars: boolean[] = [];
+  const grays: Float32Array[] = [];
+  const SW = 200,
+    SH = 356;
+  const strip = new OffscreenCanvas(SW * 4, SH);
+  const sx = strip.getContext("2d")!;
+  const gw = 108,
+    gh = Math.round((gw * H) / W);
+  for (let i = 0; i < N; i++) {
+    await seekTo(v, ((i + 0.5) * v.duration) / N);
+    cx.drawImage(v, 0, 0, W, H);
+    const img = cx.getImageData(0, 0, W, H);
+    texts.push(coverFrac((await detectText(m, img)).map((b) => b.text), W, H));
+    bars.push(hasBlurBars(img));
+    if (i % 2) {
+      const k = Math.max(SW / W, SH / H);
+      sx.save();
+      sx.beginPath();
+      sx.rect(((i - 1) / 2) * SW, 0, SW, SH);
+      sx.clip();
+      sx.drawImage(c, ((i - 1) / 2) * SW + (SW - W * k) / 2, (SH - H * k) / 2, W * k, H * k);
+      sx.restore();
+    }
+    const g = new Float32Array(gw * gh);
+    for (let y = 0; y < gh; y++)
+      for (let x = 0; x < gw; x++) {
+        const k = (Math.floor(((y + 0.5) * H) / gh) * W + Math.floor(((x + 0.5) * W) / gw)) * 4;
+        g[y * gw + x] = (img.data[k] + img.data[k + 1] + img.data[k + 2]) / 3;
+      }
+    grays.push(g);
+  }
+  v.removeAttribute("src");
+  v.load();
+  // 붙어 있는 그래픽: 화면 대부분은 바뀌는데 이 점만 색도 테두리도 그대로
+  const sd = new Float32Array(gw * gh);
+  const mean = new Float32Array(gw * gh);
+  for (let p = 0; p < sd.length; p++) {
+    let a = 0,
+      b = 0;
+    for (const g of grays) {
+      a += g[p];
+      b += g[p] * g[p];
+    }
+    mean[p] = a / N;
+    sd[p] = Math.sqrt(Math.max(0, b / N - mean[p] ** 2));
+  }
+  const mid = [...sd].sort((a, b) => a - b)[sd.length >> 1];
+  let stuck = 0;
+  if (mid > 18)
+    for (let y = 1; y < gh - 1; y++)
+      for (let x = 1; x < gw - 1; x++) {
+        const p = y * gw + x;
+        const edge = Math.abs(mean[p + 1] - mean[p - 1]) + Math.abs(mean[p + gw] - mean[p - gw]);
+        if (sd[p] < mid * 0.35 && edge > 25) stuck++;
+      }
+  stuck /= gw * gh;
+  const text = texts.sort((a, b) => a - b)[N >> 1];
+  const blurBars = bars.filter(Boolean).length >= N * 0.6;
+  const ratio = H / W;
+  const odd = ratio > 1.95 ? 0.15 : ratio < 1.5 ? 0.05 : 0;
+  const blob = await strip.convertToBlob({ type: "image/jpeg", quality: 0.8 });
+  const sheet = await new Promise<string>((res) => {
+    const fr = new FileReader();
+    fr.onload = () => res(String(fr.result));
+    fr.readAsDataURL(blob);
+  });
+  return { score: text + stuck * 3 + (blurBars ? 0.2 : 0) + odd, text, stuck, blurBars, ratio, sheet };
+}
+
+/** 위아래에 원본을 흐리게 늘린 띠가 있나 — 가운데는 또렷한데 맨 위·아래만 흐림 */
+function hasBlurBars(img: ImageData): boolean {
+  const { width: w, height: h, data } = img;
+  const sharp = (y0: number, y1: number) => {
+    const d: number[] = [];
+    for (let y = Math.round(y0 * h) + 1; y < Math.round(y1 * h) - 1; y += 3)
+      for (let x = 1; x < w - 1; x += 3) {
+        const k = (y * w + x) * 4 + 1;
+        d.push(Math.abs(4 * data[k] - data[k - 4] - data[k + 4] - data[k - w * 4] - data[k + w * 4]));
+      }
+    d.sort((a, b) => a - b);
+    return d[Math.floor(d.length * 0.85)] ?? 0; // 띠 위 작은 스티커에 속지 않게 가장 또렷한 15% 는 뺀다
+  };
+  const mid = sharp(0.35, 0.65);
+  return mid > 6 && sharp(0.01, 0.1) < mid * 0.3 && sharp(0.9, 0.99) < mid * 0.3;
+}
+
 export type CleanResult = { src: string; frames: number; boxes: number; seconds: number };
 
 /**
@@ -274,7 +417,8 @@ export async function cleanVideo(src: string, maxSec: number, onProgress: (f: nu
     v.onloadeddata = () => resolve();
     v.onerror = () => reject(new Error("영상을 열지 못했어요."));
   });
-  const dur = Math.min(maxSec, v.duration || maxSec);
+  // 쓸 길이보다 넉넉히 훑어서(최대 30초) 깨끗한 구간을 골라 쓴다
+  const dur = Math.min(Math.max(maxSec, 30), v.duration || maxSec);
   // 너무 큰 영상은 가로 1080 으로 (짝수 크기)
   const sc = Math.min(1, 1080 / v.videoWidth);
   const W = Math.round((v.videoWidth * sc) / 2) * 2;
@@ -304,9 +448,14 @@ export async function cleanVideo(src: string, maxSec: number, onProgress: (f: nu
     const i = ix * iy;
     return i / (a.w * a.h + b.w * b.h - i || 1);
   };
+  const stays = (r: Rect, i: number) => [marks[i - 1], marks[i + 1]].some((o) => o?.boxes.some((c) => iou(r, c.text) >= 0.88));
+  // 낱말이 휙휙 바뀌는 자막은 0.25초도 안 머문다 → 붙어 있던 자막과 같은 줄(높이·가운데가 같음)에 뜬 글자도 자막으로 본다 (앞뒤 6초 안에 두 번 이상)
+  const rows = marks.flatMap((s, i) => s.boxes.filter((b) => stays(b.text, i)).map((b) => ({ t: s.t, r: b.text })));
+  const capRow = (r: Rect, t: number) =>
+    rows.filter((q) => Math.abs(q.t - t) <= 6 && Math.abs(q.r.y + q.r.h / 2 - r.y - r.h / 2) < H * 0.012 && Math.abs(q.r.x + q.r.w / 2 - r.x - r.w / 2) < W * 0.05 && q.r.h / r.h > 0.7 && q.r.h / r.h < 1.43).length >= 2;
   const stable = marks.map((s, i) => ({
     t: s.t,
-    boxes: s.boxes.filter((b) => [marks[i - 1], marks[i + 1]].some((o) => o?.boxes.some((c) => iou(b.text, c.text) >= 0.88))).map((b) => {
+    boxes: s.boxes.filter((b) => stays(b.text, i) || capRow(b.text, s.t)).map((b) => {
         // 이 장면에서 상자를 못 찾았어도, 2초 안 같은 자리 글자에서 상자를 찾았으면 그 상자로 (상자 조각이 남지 않게)
         if (b.plate) return b.area;
         const same = marks.filter((o) => Math.abs(o.t - s.t) <= 2).flatMap((o) => o.boxes.filter((c) => c.plate && iou(b.text, c.text) >= 0.8));
@@ -346,7 +495,27 @@ export async function cleanVideo(src: string, maxSec: number, onProgress: (f: nu
 
   // 2) 한 프레임씩 지우고 3) 굽기
   const FPS = 30;
-  const total = Math.max(1, Math.floor(dur * FPS));
+  // 큰 자막·스티커가 덮은 구간은 지워도 뭉개져 보인다 → 그 구간은 빼고 깨끗한 구간만 (모자라면 기준을 조금씩 늦춘다)
+  const frac = stable.map((s) => coverFrac(rectsAt(s.t), W, H));
+  const nF = Math.max(1, Math.floor(dur * FPS));
+  let times: number[] = [];
+  for (const lim of [0.03, 0.06, 0.1, 1]) {
+    times = [];
+    let run: number[] = [];
+    const flush = () => {
+      if (run.length >= FPS * 1.5) times.push(...run);
+      run = [];
+    };
+    for (let i = 0; i < nF; i++) {
+      if (frac[Math.min(frac.length - 1, Math.round(i / FPS / STEP))] <= lim) run.push(i / FPS);
+      else flush();
+    }
+    flush();
+    if (times.length >= Math.min(nF, FPS * Math.min(maxSec, 6))) break;
+  }
+  if (!times.length) times = Array.from({ length: nF }, (_, i) => i / FPS);
+  times = times.slice(0, Math.max(1, Math.floor(maxSec * FPS)));
+  const total = times.length;
   const target = new ArrayBufferTarget();
   const muxer = new Muxer({ target, video: { codec: "avc", width: W, height: H, frameRate: FPS }, fastStart: "in-memory" });
   let encErr: Error | null = null;
@@ -355,7 +524,7 @@ export async function cleanVideo(src: string, maxSec: number, onProgress: (f: nu
   let boxCount = 0;
   for (let i = 0; i < total; i++) {
     if (encErr) throw encErr;
-    const t = i / FPS;
+    const t = times[i];
     await seekTo(v, t);
     ctx.drawImage(v, 0, 0, W, H);
     const rs = rectsAt(t);

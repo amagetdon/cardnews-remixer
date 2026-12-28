@@ -9,10 +9,10 @@ import { analyzeVideo, loadVideo, postJson, textCoverage, type Box, type Overlay
 import { STALL_SEC, checkSilence, decodeClips, grabFrames, renderEdited, renderVideo } from "@/lib/video/render";
 import type { SceneReview } from "@/lib/video/writer";
 import { concatVideos, sourceThumb } from "@/lib/video/concat";
-import { canClean, cleanVideo, type OverlayFinder } from "@/lib/video/clean";
+import { MESS_MAX, MESS_OK, canClean, cleanVideo, sourceMess, type OverlayFinder } from "@/lib/video/clean";
 import { breakKorean } from "@/lib/video/kbreak";
 import { planCuts, repeatedCuts, sceneWindows, type Cut } from "@/lib/video/shots";
-import { DEFAULT_SPEED, DEFAULT_VSPEED, VSPEEDS, ctaPlayedFull, forSpeech, layout, polish } from "@/lib/video/voice";
+import { DEFAULT_SPEED, DEFAULT_VSPEED, VSPEEDS, ctaPlayedFull, forSpeech, layout, louder, polish } from "@/lib/video/voice";
 import { DEFAULT_VOICE, OPT_KEY, OPT_KEY_OLD, editStyle, loadRefRhythm, rhythmMaxChars, rhythmPrompt, validVoice, type EditStyleId } from "@/lib/video/prefs";
 import { CoverMaker, RefPick, StylePick, VoicePick } from "@/components/video/VideoExtras";
 import { allPersonas, lengthRange, loadPicked, savePicked, type Persona } from "@/lib/video/persona";
@@ -85,10 +85,9 @@ const DEFAULT_OPT: Options = { keyword: "나도", voice: DEFAULT_VOICE, narratio
 /** 자동으로 고르는 소스 수 */
 const AUTO_PICK = 4; // 소스 3~4개면 영상 하나 충분 (캡컷 자동컷 경험)
 /** 박힌 글자가 이보다 많으면(화면 넓이×시간 비율) '글자 많은 영상'으로 보고 뒤로 보낸다 */
-const TEXT_HEAVY = 0.05;
 
 /** 소스 찾기에서 넣은 영상 하나 */
-type Src = { id: string; src: string; name: string; thumb: string; duration: number; text?: number; size?: string };
+type Src = { id: string; src: string; name: string; thumb: string; duration: number; text?: number; mess?: number; size?: string };
 
 /**
  * 페르소나별 대본 중 장면과 가장 잘 맞는 순 (타임투 방식) — 같은 장면 반복 없이 컷을 미리 짜 보고,
@@ -403,7 +402,7 @@ export default function VideoApp() {
           // ③ 앞뒤·중간 쉼과 숨소리를 자르고 1.4배(설정) — 음 높이는 그대로
           const speed = Math.min(1.8, Math.max(0.8, opt.speed || DEFAULT_SPEED));
           const clips = raw.map((b) => {
-            const y = polish(b.getChannelData(0), b.sampleRate, speed);
+            const y = louder(polish(b.getChannelData(0), b.sampleRate, speed));
             const nb = new AudioBuffer({ length: Math.max(1, y.length), sampleRate: b.sampleRate, numberOfChannels: 1 });
             nb.copyToChannel(y as Float32Array<ArrayBuffer>, 0);
             return nb;
@@ -663,30 +662,52 @@ export default function VideoApp() {
 
       // 위에서부터 세로 영상 AUTO_PICK 개 받기 (안 되는 건 건너뛰고 다음 것)
       go("download");
-      // 글자가 화면을 많이 덮은 영상(제품 설명 글 범벅)은 뒤로 — 깨끗한 영상이 모자랄 때만 쓴다 (쓰면 그 글자 자리는 흐리게 지워진다)
-      const want = Math.min(AUTO_PICK, ranked.length);
-      const willClean = opt.clean !== false && (await canClean());
-      const clean: Src[] = [];
-      const busy: Src[] = [];
-      const tries = ranked.slice(0, want + 6);
-      for (let k = 0; k < tries.length && clean.length < want; k++) {
-        const have = Math.min(want, clean.length);
-        prog.tick("download", have / want, `영상 받는 중 ${have + 1}/${want}${k >= want ? " (글자 많은 영상은 건너뛰는 중)" : ""}`);
-        const s = await fetchFound(tries[k], (x) => prog.tick("download", (have + x) / want)).catch(() => null);
-        if (!s) continue;
-        // 글자 지우기가 실제로 돌 때만 글자 많은 영상도 그대로 쓴다 — 꺼져 있거나 이 브라우저가 못 지우면(WebGPU 없음) 걸러 낸다
-        (!willClean && (s.text ?? 0) > TEXT_HEAVY ? busy : clean).push(s);
+      // 지우기보다 처음부터 '같은 제품 + 깨끗한' 영상을 고른다: 여러 개를 받아 얼마나 지저분한지(박힌 글자·스티커·흐린 띠·이상한 비율) 재고,
+      // 원본 장면과 견줘 같은 제품인지 AI 로 확인한다. 같은 짜깁기 영상이 다 차지하지 않게 계정·제목마다 하나씩만.
+      const canMess = await canClean();
+      const seen = new Set<string>();
+      const tries = ranked
+        .filter((f) => {
+          const keys = [`@${f.author || f.id}`, f.title.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "").slice(0, 60) || f.id];
+          const dup = keys.some((x) => seen.has(x));
+          keys.forEach((x) => seen.add(x));
+          return !dup;
+        })
+        .slice(0, 14);
+      const pool: (Src & { mess: number; sheet: string; same: number })[] = [];
+      const BATCH = 3; // 세 개씩 같이 받는다
+      for (let k = 0; k < tries.length; k += BATCH) {
+        prog.tick("download", (k / tries.length) * 0.9, `후보 영상 살펴보는 중 ${k}/${tries.length} (글자·스티커 없는 깨끗한 영상 찾기)`);
+        const list = await Promise.all(tries.slice(k, k + BATCH).map((f) => fetchFound(f, () => {}).catch(() => null)));
+        for (const s of list) {
+          if (!s) continue;
+          const m = canMess ? await sourceMess(s.src).catch(() => null) : null;
+          pool.push({ ...s, mess: m ? m.score : (s.text ?? 0) * 1.5, sheet: m?.sheet ?? s.thumb, same: 3 });
+        }
       }
-      busy.sort((a, b) => (a.text ?? 0) - (b.text ?? 0));
-      const got = [...clean, ...busy].slice(0, want);
-      [...clean, ...busy].slice(want).forEach((x) => URL.revokeObjectURL(x.src));
+      if (!pool.length) throw new Error("찾은 영상을 받지 못했어요.");
+      prog.tick("download", 0.92, "원본과 같은 제품인지 확인하는 중");
+      const near = Math.max(1, Math.floor(a.frames.length / 4));
+      const { same } = await postJson<{ same: number[] }>("/api/video/match", { product: t.product, ref: a.frames.filter((_, i) => i % near === 0).slice(0, 4).map((f) => f.small), sheets: pool.map((x) => x.sheet) }).catch(() => ({ same: [] as number[] }));
+      pool.forEach((x, i) => (x.same = same[i] ?? 3));
+      console.info("[소스]", pool.map((x) => `${x.name.slice(0, 30)} 지저분 ${x.mess.toFixed(3)} 같은제품 ${x.same}`));
+      const good = pool.filter((x) => x.same >= 3 && x.mess <= MESS_OK).sort((x, y) => y.same - x.same || x.mess - y.mess);
+      const soso = pool.filter((x) => x.same >= 3 && x.mess > MESS_OK && x.mess <= MESS_MAX).sort((x, y) => x.mess - y.mess);
+      const got: Src[] = good.slice(0, AUTO_PICK);
+      // 깨끗한 영상만으로 넉넉하면(2개 이상, 25초 이상) 글자 있는 것은 섞지 않는다
+      while (soso.length && got.length < AUTO_PICK && (got.length < 2 || got.reduce((n, x) => n + x.duration, 0) < 25)) got.push(soso.shift()!);
+      // 쓸 만한 게 없으면 뭉개진 영상을 끝까지 만들지 말고 여기서 멈춰 직접 고르게 한다
+      const none = !got.length;
+      if (none) got.push(...[...pool].sort((x, y) => y.same - x.same || x.mess - y.mess).slice(0, AUTO_PICK));
+      pool.filter((x) => !got.some((g) => g.id === x.id)).forEach((x) => URL.revokeObjectURL(x.src));
       if (!got.length) throw new Error("찾은 영상을 받지 못했어요.");
       prog.set("download", "done");
       sources.forEach((x) => URL.revokeObjectURL(x.src));
       setSources(got);
       setPicked(got.map((x) => x.id));
 
-      if (!opt.autoPick) {
+      if (!opt.autoPick || none) {
+        if (none) setError("같은 제품을 깨끗하게 찍은 영상을 찾지 못했어요. 그대로 만들면 지운 자국이 심해서 멈췄어요. 아래에서 다른 영상을 고르거나 직접 올려 주세요. 처음 화면의 '원본 영상 그대로 각색하기'도 쓸 수 있어요.");
         // 직접 고르기 — 소스 화면에서 각색하기를 누를 수 있게 '만드는 중' 상태를 풀어 준다
         lastRun.current = "sources";
         setRunning(false);
