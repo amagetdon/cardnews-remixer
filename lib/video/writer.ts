@@ -13,6 +13,7 @@ import type { ResponseInputContent } from "openai/resources/responses/responses"
 import { z } from "zod";
 import { TEXT_MODEL, isMockMode, isQuotaError, openai } from "@/lib/openai";
 import { PERSONA_COMMON, type Persona } from "./persona";
+import { CAPTION_RULE, WORD_RULE, dmFor, pinnedFor } from "./post";
 import { PLAN_BUDGET, badness, callTimeout, lineLimit, repeatedLines, retryDelay, chars, checkScript, splitLongLines, targetRange, tidyCaption, tidyLine } from "./quality";
 import { type Line, type VideoPlan } from "./shared";
 
@@ -83,7 +84,8 @@ const versionSchema = (maxChars: number) =>
           "긴 문장은 연결어미(~는데/~니까/~고/~서/~면) 뒤, 화제(~는/~은/~도) 뒤에서 나누고, 꾸미는 말과 꾸밈 받는 말은 같은 줄에. 마침표·이모지 없이. " +
           "scene = 이 줄에 보여 줄 장면 시각(초) — facts.actions 중 이 말을 받쳐 주는 것. 같은 장면 두 번·바로 앞 줄과 비슷한 장면 금지. 첫 줄에는 제품이 가장 잘 보이고 바로 변화가 보이는 장면.",
       ),
-    caption: z.string().describe("인스타 캡션: 첫 줄 후킹 1줄(이모지 1개) + 빈 줄 + 본문 한 문단(2~4문장, 대본과 같은 말투) + 빈 줄 + 댓글 안내 그대로. 해시태그·[광고]·쿠팡 파트너스 고지 문구는 쓰지 말 것(앱이 맨 끝에 정확한 고지를 붙임)"),
+    caption: z.string().describe(CAPTION_RULE),
+    word: z.string().describe(WORD_RULE),
   });
 type Version = z.infer<ReturnType<typeof versionSchema>>;
 
@@ -125,7 +127,7 @@ function frameContent(i: WriteInput, lead: string): ResponseInputContent[] {
       type: "input_text",
       text:
         `${lead}\n쇼핑 릴스 소스 영상 길이 ${i.duration.toFixed(1)}초. 완성본은 AI 목소리를 ${i.speed}배, 소스 화면을 ${i.vspeed ?? 1}배로 빈틈 없이 이어 붙이고, 자막 줄마다 그 줄의 scene 장면으로 컷이 바뀝니다. scene 은 0~${Math.max(0, i.duration - 0.5).toFixed(1)}초 안에서.\n` +
-        `장면마다 시간(초)을 적었고, 원본 자막 자리는 빨간 테두리로 표시했어요.\n원본 자막 자리:\n${i.slotText}\n\n원본 캡션:\n${i.caption || "(없음)"}\n\n댓글 안내(캡션 마지막 줄 그대로): "${i.cta}"`,
+        `장면마다 시간(초)을 적었고, 원본 자막 자리는 빨간 테두리로 표시했어요.\n원본 자막 자리:\n${i.slotText}\n\n원본 캡션:\n${i.caption || "(없음)"}\n\n댓글 안내(앱이 붙임, 쓰지 말 것): "${i.cta}"`,
     },
     ...i.frames.flatMap((f): ResponseInputContent[] => [
       { type: "input_text", text: `${f.t.toFixed(1)}초` },
@@ -134,13 +136,16 @@ function frameContent(i: WriteInput, lead: string): ResponseInputContent[] {
   ];
 }
 
+/** 검색 단어는 짧은 낱말만 — 문장이나 기호가 오면 비운다 (문구에 "제품명"으로 남아 직접 바꿀 수 있게) */
+const tidyWord = (w: string) => (/^[가-힣A-Za-z0-9]{1,8}$/.test((w ?? "").trim()) ? w.trim() : "");
+
 function toPlan(v: Version, x: Persona, i: WriteInput): VideoPlan {
   const lines: Line[] = v.lines
     .map((l) => ({ text: tidyLine(l.text), scene: Math.max(0, Math.min(i.duration - 0.3, Number(l.scene) || 0)) }))
     .filter((l) => l.text && l.text !== tidyLine(i.cta))
     .slice(0, 30)
     .map((l, k) => ({ ...l, start: k, end: k + 1 }));
-  return { hook: v.hook.slice(0, 2).map((h) => h.trim()).filter(Boolean), lines, caption: tidyCaption(v.caption, i.cta), cta: i.cta, persona: { id: x.id, name: x.name } };
+  return { hook: v.hook.slice(0, 2).map((h) => h.trim()).filter(Boolean), lines, caption: tidyCaption(v.caption, i.cta), cta: i.cta, pinned: pinnedFor(i.cta, tidyWord(v.word)), dm: dmFor(tidyWord(v.word)), persona: { id: x.id, name: x.name } };
 }
 
 /** 페르소나 하나로 쓰고 → 저장 전 검사 → 걸리면 이유를 붙여 한 번 다시 */
@@ -161,6 +166,8 @@ export async function writeVersion(x: Persona, i: WriteInput): Promise<VideoPlan
       lines: splitLongLines(ex.map((text, k) => ({ text: tidyLine(text), scene: (i.duration * (k + 0.3)) / ex.length })), i.maxChars).map((l, k) => ({ ...l, start: k, end: k + 1 })),
       caption: tidyCaption(`${ex[0]} ✨\n\n${ex.slice(1, 4).join(" ")}`, i.cta),
       cta: i.cta,
+      pinned: pinnedFor(i.cta),
+      dm: dmFor(),
       persona: { id: x.id, name: x.name },
     };
     return { ...p, quality: { issues: check(p).map((q) => q.msg) } };

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { BUILTIN_PERSONAS, lengthRange, copiedRun } from "../lib/video/persona.ts";
 import { PLAN_BUDGET, badness, callTimeout, retryDelay, checkScript, chars, lineLimit, paceBudget, repeatedLines, splitLongLines, targetRange, tidyCaption, tidyLine } from "../lib/video/quality.ts";
 import { DISCLOSURE } from "../lib/caption.ts";
+import { CAPTION_END, captionCta, dmFor, pinnedFor } from "../lib/video/post.ts";
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log("ok", name); };
@@ -46,18 +47,30 @@ test("소스 길이 예산 — 1.2배, 초당 6.6자, 여유 10%", () => {
 test("줄 정리·캡션 정리 — 마침표·이모지 빼기, 해시태그 빼기, 첫 줄 이모지 하나", () => {
   assert.equal(tidyLine("진짜 편해요!! ✨"), "진짜 편해요");
   const c = tidyCaption("이거 하나로 끝 ✨🔥\n\n본문이에요 #살림템 #쿠팡\n\n" + CTA, CTA);
-  assert.equal(c, "이거 하나로 끝 ✨\n\n본문이에요\n\n" + CTA + "\n\n" + DISCLOSURE);
+assert.equal(c, "이거 하나로 끝 ✨\n댓글에 💙나도💙 남겨주세요!\n\n본문이에요\n\n" + CAPTION_END + "\n\n" + DISCLOSURE);
 });
 
-test("캡션 구조 — [광고] 줄·잘못된 고지는 빼고, 후킹 → 본문 → 댓글 안내 → 쿠팡 파트너스 고지(맨 끝, 정확한 문구)", () => {
+test("캡션 구조 — [광고] 줄·잘못된 고지는 빼고, 후킹 → 댓글 안내 → 본문 → 마지막 안내 → 쿠팡 파트너스 고지(맨 끝, 정확한 문구)", () => {
   assert.equal(DISCLOSURE, "이 포스팅은 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.");
   const c = tidyCaption("[광고] 쿠팡 파트너스 활동으로 수수료를 받을 수 있어요\n\n폰에 렌즈를 끼워 봤어요 📸\n\n멀리 있는 등대도 담겨요.\n\n" + CTA + "\n\n*쿠팡파트너스 활동의 일환으로 일정액의 수수료를 제공받습니다*", CTA);
-  assert.equal(c, "폰에 렌즈를 끼워 봤어요 📸\n\n멀리 있는 등대도 담겨요.\n\n" + CTA + "\n\n" + DISCLOSURE);
+  assert.equal(c, "폰에 렌즈를 끼워 봤어요 📸\n댓글에 💙나도💙 남겨주세요!\n\n멀리 있는 등대도 담겨요.\n\n" + CAPTION_END + "\n\n" + DISCLOSURE);
   assert.ok(!c.includes("[광고]"));
   assert.ok(c.endsWith(DISCLOSURE));
   assert.equal(c.split(DISCLOSURE).length, 2, "고지는 한 번만");
 });
 
+
+test("고정 댓글·자동 DM — 키워드와 검색 단어가 들어가고, AI 가 붙인 안내 줄은 두 번 나오지 않는다", () => {
+  assert.equal(captionCta("댓글에 '링크' 남겨주세요"), "댓글에 💙링크💙 남겨주세요!");
+  assert.equal(captionCta("프로필에서 확인하세요"), "프로필에서 확인하세요");
+  assert.ok(pinnedFor("댓글에 '링크' 남겨주세요", "자석젤").startsWith("💬 댓글에 💙링크💙 남겨주시면"));
+  assert.match(pinnedFor(CTA, "자석젤"), /< 0 or 자석젤 >/);
+  assert.match(dmFor("자석젤"), /< 0 or 자석젤 > 검색해주세요/);
+  assert.match(dmFor(), /쿠팡 파트너스/);
+  const c = tidyCaption("🍼 필수템!\n댓글에 💙나도💙 남겨주세요!\n\n본문이에요\n\n💬 궁금하신 분들은 댓글 남겨주세요 👉", CTA);
+  assert.equal(c.split("남겨주세요").length, 3, c);
+  assert.ok(tidyCaption("이모지 없는 첫 줄\n본문", CTA).startsWith("✨ 이모지 없는 첫 줄\n댓글에"));
+});
 
 const R = { min: 40, max: 200 };
 test("① 빈 대본 — 다시 쓴 결과가 비면 원래 대본보다 무조건 나쁨", () => {

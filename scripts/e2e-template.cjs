@@ -39,7 +39,7 @@ const BASE = `http://127.0.0.1:${PORT}`;
 
     // 새 템플릿 만들기 — 표지는 도현, 내지는 지마켓 + 글상자 끄기
     await page.click("button:has-text('새 템플릿 만들기')");
-    await page.waitForSelector("text=템플릿 고치기");
+    await page.waitForSelector("text=템플릿 수정");
     await page.fill("#tpl-name", "내 테스트 디자인");
     await page.selectOption("#font-cover", "dohyeon");
     await page.locator('.swatch[aria-label="#ffe14d"]').first().click();

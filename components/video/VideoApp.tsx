@@ -15,6 +15,7 @@ import { MESS_MAX, MESS_OK, canClean, cleanVideo, sourceMess, type OverlayFinder
 import { breakKorean } from "@/lib/video/kbreak";
 import { flashCuts, planCuts, repeatedCuts, sceneWindows, type Cut } from "@/lib/video/shots";
 import { sceneBreaks } from "@/lib/video/scenes";
+import { dmFor, pinnedFor } from "@/lib/video/post";
 import { BREATH, DEFAULT_SPEED, DEFAULT_VSPEED, VSPEEDS, ctaPlayedFull, forSpeech, layout, louder, trimBreaths } from "@/lib/video/voice";
 import { groupLines, lineStarts } from "@/lib/video/sentence";
 import { DEFAULT_VOICE, OPT_KEY, OPT_KEY_OLD, SPEED_V, editStyle, freshSpeed, loadRefRhythm, rhythmMaxChars, rhythmPrompt, validVoice, type EditStyleId } from "@/lib/video/prefs";
@@ -70,7 +71,7 @@ const FIX: Record<StepKey, string> = {
   clean: "만드는 동안 이 탭을 켜 두세요. 계속 안 되면 설정에서 '원본 글자·워터마크 자동으로 지우기'를 끄고 다시 해 보세요.",
   join: "만드는 동안 이 탭을 켜 두세요. 계속 안 되면 소스를 하나만 골라 보세요.",
   look: "영상 파일이 깨졌을 수 있어요. 다른 릴스로 다시 해 주세요.",
-  search: "같은 제품 영상을 못 찾았어요. '소스 직접 고르기'에서 검색어를 고치거나 영상을 직접 올려 주세요.",
+  search: "같은 제품 영상을 못 찾았어요. '소스 직접 고르기'에서 검색어를 바꾸거나 영상을 직접 올려 주세요.",
   download: "잠시 뒤 다시 눌러 주세요. 계속 안 되면 '소스 직접 고르기'에서 영상을 직접 올려 주세요.",
   terms: "API 연결에서 OpenAI 키가 연결돼 있는지 확인해 주세요. 검색어는 아래 칸에 직접 써도 돼요.",
   script: "API 연결에서 OpenAI 키가 연결돼 있는지, OpenAI 잔액이 남아 있는지 확인해 주세요.",
@@ -113,6 +114,31 @@ function rankPlans(plans: VideoPlan[], srcDur: number, personas: Persona[]): Vid
     return { p: fixed, s: miss + off };
   });
   return scored.sort((a, b) => a.s - b.s).map((x) => x.p);
+}
+
+/** 고쳐 쓰고 복사하는 글 칸 (캡션·고정 댓글·자동 DM) */
+function CopyBox({ title, note, rows, value, onChange }: { title: string; note?: string; rows: number; value: string; onChange: (v: string) => void }) {
+  const [ok, setOk] = useState(false);
+  return (
+    <div className="vd-copy">
+      <div className="sf-caption-head">
+        <b>{title}</b>
+        <button
+          className="btn btn-secondary btn-sm"
+          aria-label={`${title} 복사`}
+          onClick={async () => {
+            await navigator.clipboard.writeText(value);
+            setOk(true);
+            setTimeout(() => setOk(false), 1500);
+          }}
+        >
+          {ok ? "복사됨" : "복사"}
+        </button>
+      </div>
+      {note && <p className="muted small">{note}</p>}
+      <textarea className="vd-caption" rows={rows} value={value} onChange={(e) => onChange(e.target.value)} aria-label={title} />
+    </div>
+  );
 }
 
 type Made = {
@@ -160,7 +186,6 @@ export default function VideoApp() {
   /** 페르소나별 대본 (장면과 잘 맞는 순) — 결과 화면 '다른 페르소나로 보기' */
   const [alts, setAlts] = useState<VideoPlan[]>([]);
   const [running, setRunning] = useState(false);
-  const [copied, setCopied] = useState(false);
   const started = useRef(false);
   // 디자인 템플릿 + 워터마크 (영상 디자인 템플릿 탭과 같은 저장소)
   const [tpls, setTpls] = useState<VideoTemplate[]>([]);
@@ -1026,7 +1051,7 @@ export default function VideoApp() {
               <>
                 <b>{VIDEO_PROGRESS.meta[failAt].label} 단계에서 멈췄어요.</b>
                 <div>이유: {error}</div>
-                <div>고치는 법: {FIX[failAt]}</div>
+                <div>해결 방법: {FIX[failAt]}</div>
                 <div className="row">
                   <button className="btn btn-primary btn-sm" onClick={retry} disabled={running}>다시 각색하기 ▶</button>
                   {needKey && <Link className="btn btn-secondary btn-sm" href="/connect">API 연결로 가기 →</Link>}
@@ -1256,7 +1281,7 @@ export default function VideoApp() {
         <div className="vd">
           <h1>각색이 끝났어요!</h1>
           <p className="lead">
-            완성본을 확인하고 자막·대본만 고치면 돼요. 다 됐으면 아래 초록 버튼을 누르세요.
+            완성본을 확인하고 자막·대본만 수정하면 돼요. 다 됐으면 아래 초록 버튼을 누르세요.
             <br />
             {opt.narration ? "🔈 원본 소리는 빠지고 AI 목소리만 들어가요. 인스타에서 음악을 더해 보세요." : "🔇 소리 없이 나와요. 인스타에서 음악을 더해 보세요."}
           </p>
@@ -1296,30 +1321,19 @@ export default function VideoApp() {
             <div className="vd-result-grid">
               <video className="vd-player" src={made.url} controls playsInline />
               <div className="vd-side">
-                <div className="sf-caption-head">
-                  <b>캡션</b>
-                  <button
-                    className="btn btn-secondary btn-sm"
-                    onClick={async () => {
-                      await navigator.clipboard.writeText(made.plan.caption);
-                      setCopied(true);
-                      setTimeout(() => setCopied(false), 1500);
-                    }}
-                  >
-                    {copied ? "복사됨" : "복사"}
-                  </button>
-                </div>
-                <textarea className="vd-caption" rows={7} value={made.plan.caption} onChange={(e) => setMade({ ...made, plan: { ...made.plan, caption: e.target.value } })} />
+                <CopyBox title="캡션" rows={11} value={made.plan.caption} onChange={(caption) => setMade({ ...made, plan: { ...made.plan, caption } })} />
+                <CopyBox title="고정 댓글" note="올린 뒤 첫 댓글로 달고 고정하세요. 0은 프로필 링크의 상품 번호로 바꾸세요." rows={4} value={made.plan.pinned ?? pinnedFor(made.plan.cta)} onChange={(pinned) => setMade({ ...made, plan: { ...made.plan, pinned } })} />
+                <CopyBox title="자동 DM 메시지" note="댓글을 남긴 분께 보내는 글이에요. 위쪽 자동 DM 메뉴에 붙여 넣으세요." rows={8} value={made.plan.dm ?? dmFor()} onChange={(dm) => setMade({ ...made, plan: { ...made.plan, dm } })} />
                 <CoverMaker src={made.src} hook={made.plan.hook} at={made.plan.lines[0]?.scene ?? 0} boxes={made.boxes} />
                 <details className="vd-more">
-                  <summary>자막·대본 고치기</summary>
+                  <summary>자막·대본 수정</summary>
                   <ScriptEditor plan={made.plan} tpl={tpls.find((t) => t.id === tplId) ?? loadActiveVideoTemplate()} onChange={(plan) => setMade({ ...made, plan })} />
                   <button
                     className="btn btn-primary btn-block"
                     disabled={running}
                     onClick={() => make(url, { src: made.src, plan: made.plan, boxes: made.boxes, duration: made.duration, frames: made.frames })}
                   >
-                    고친 대로 다시 만들기
+                    수정한 대로 다시 만들기
                   </button>
                 </details>
               </div>

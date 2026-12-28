@@ -18,7 +18,7 @@ const BLANK: Persona = {
 
 /**
  * 영상 > 페르소나 설정 — 대본 짜임(구성 단계)·말투·금지어·길이·예시·댓글 안내.
- * 기본 6개는 그대로 두고 '복사해서 고치기'로 내 페르소나를 만든다. 저장은 내 디자인 템플릿처럼 이 브라우저에.
+ * 기본 6개는 그대로 두고 '복사해서 수정'로 내 페르소나를 만든다. 저장은 내 디자인 템플릿처럼 이 브라우저에.
  */
 export default function VideoPersonas() {
   const [list, setList] = useState<Persona[]>(BUILTIN_PERSONAS);
@@ -52,7 +52,7 @@ export default function VideoPersonas() {
     const p: Persona = { ...base, id: newId(), name: name.slice(0, 20), builtin: false, from: base.builtin ? base.id : base.from };
     saveUserPersonas([...loadUserPersonas(), p]);
     refresh(p);
-    setNote(`'${p.name}'을(를) 내 페르소나에 만들었어요. 고친 뒤 저장을 누르세요.`);
+    setNote(`'${p.name}'을(를) 내 페르소나에 만들었어요. 수정한 뒤 저장을 누르세요.`);
   };
   const save = () => {
     if (!mine) return;
@@ -147,9 +147,9 @@ export default function VideoPersonas() {
           </div>
           {ro && (
             <div className="notice small">
-              기본 페르소나는 그대로 두고, 고치고 싶으면 복사해서 내 페르소나로 만드세요.{" "}
+              기본 페르소나는 그대로 두고, 수정하고 싶으면 복사해서 내 페르소나로 만드세요.{" "}
               <button type="button" className="btn btn-primary btn-sm" onClick={() => addMine(draft, `${draft.name} 내 버전`)}>
-                복사해서 고치기
+                복사해서 수정
               </button>
             </div>
           )}

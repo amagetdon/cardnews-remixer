@@ -264,7 +264,7 @@ export default function TemplateManager({ onClose, onPick }: Props) {
     const cur = blocks.find((b) => b.id === slot) ?? null;
     return (
       <div>
-        <h1>{templates.some((t) => t.id === draft.id) ? "내 템플릿 고치기" : "내 템플릿 만들기"}</h1>
+        <h1>{templates.some((t) => t.id === draft.id) ? "내 템플릿 수정" : "내 템플릿 만들기"}</h1>
         <p className="lead">썸네일 · 내지를 하나씩 고르고 마음대로 고쳐서 나만의 조합을 만드세요.</p>
 
         {/* 두 장 한눈에 — 누르면 그 단계로 */}
@@ -333,7 +333,7 @@ export default function TemplateManager({ onClose, onPick }: Props) {
 
             {spec && (
               <section className="card stack">
-                <h2 style={{ margin: 0 }}>{KIND_LABEL[step]} 고치기</h2>
+                <h2 style={{ margin: 0 }}>{KIND_LABEL[step]} 수정</h2>
                 {sample && sample.photo === undefined && (
                   <Toggle
                     label="아래쪽 그라데이션"
@@ -547,7 +547,7 @@ export default function TemplateManager({ onClose, onPick }: Props) {
     const missing = ROLES.filter((r) => !draft.styles[r]);
     return (
       <div>
-        <h1>템플릿 고치기</h1>
+        <h1>템플릿 수정</h1>
         <p className="lead">역할(제목·본문…)을 고르고 오른쪽에서 바꾸면 왼쪽 미리보기에 바로 나타나요. 미리보기에서 글을 끌어 옮길 수도 있어요.</p>
 
         <div className="split">
@@ -775,10 +775,10 @@ export default function TemplateManager({ onClose, onPick }: Props) {
           {activeId === t.id ? "✓ 쓰는 중" : "이 템플릿 쓰기"}
         </button>
         {t.builtin ? (
-          <button className="btn btn-secondary" onClick={() => copy(t)}>복제해서 고치기</button>
+          <button className="btn btn-secondary" onClick={() => copy(t)}>복제해서 수정</button>
         ) : (
           <div className="tpl-actions">
-            <button className="btn btn-secondary" onClick={() => edit(t)}>✎ 고치기</button>
+            <button className="btn btn-secondary" onClick={() => edit(t)}>✎ 수정</button>
             <button className="btn btn-secondary" onClick={() => copy(t)}>복제</button>
             <button className="btn btn-secondary" onClick={() => setAskDelete(t.id)}>지우기</button>
           </div>

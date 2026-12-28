@@ -4,6 +4,7 @@ import { z } from "zod";
 import { TEXT_MODEL, isMockMode, openai } from "@/lib/openai";
 import { copiedRun } from "./persona";
 import { tidyCaption } from "./quality";
+import { CAPTION_RULE, dmFor, pinnedFor } from "./post";
 import { ctaText, withEnds, type VideoPlan } from "./shared";
 export * from "./shared";
 
@@ -28,7 +29,7 @@ const planSchema = (maxChars: number) =>
           "start=말 순서(초, 앞 줄보다 크게). scene=이 줄에 보여 줄 장면의 시각(초) — 아래 장면 사진 중 이 말과 뜻이 가장 맞는 것. " +
           "바로 앞 줄과 같은 장면·비슷한 장면은 피하고, 같은 장면은 두 번 쓰지 말 것(같은 영상의 다른 순간은 괜찮음). 첫 줄(후킹)과 '해결되는 순간' 줄에는 제품이 가장 잘 보이는 장면.",
       ),
-    caption: z.string().describe("인스타그램 캡션(한국어). 첫 줄 후킹 1줄(이모지 1개) + 빈 줄 + 본문 한 문단 + 빈 줄 + CTA 그대로. 해시태그·[광고]·쿠팡 파트너스 고지 문구 금지(앱이 맨 끝에 붙임)"),
+    caption: z.string().describe(CAPTION_RULE),
   });
 
 
@@ -71,6 +72,8 @@ export async function makeVideoPlan(p: {
       ),
       caption: tidyCaption("이거 하나로 살림 끝났어요 ✨", cta),
       cta,
+      pinned: pinnedFor(cta),
+      dm: dmFor(),
     };
   }
   const slotText = slotsText(p.slots);
@@ -81,7 +84,7 @@ export async function makeVideoPlan(p: {
         `쇼핑 릴스 소스 영상입니다. 길이 ${d.toFixed(1)}초. 완성본은 AI 목소리를 1.2배로 빈틈 없이 이어 붙이고, 자막 줄마다 그 줄의 scene 장면으로 컷이 바뀝니다(점프컷). ` +
         `그래서 대본 길이는 소스 길이와 상관없이 150~260자로 쓰고, scene 은 0~${Math.max(0, d - 0.5).toFixed(1)}초 안에서 고르세요. CTA 줄은 따로 붙이니 lines 에 넣지 마세요.\n` +
         `장면마다 시간(초)을 적었고, 원본 자막이 있는 자리는 빨간 테두리로 표시했어요.\n원본 자막 자리:\n${slotText}\n\n` +
-        `원본 캡션:\n${p.caption || "(없음)"}\n\nCTA: 캡션 마지막 줄은 정확히 "${cta}"`,
+        `원본 캡션:\n${p.caption || "(없음)"}\n\n댓글 안내(앱이 붙임, 쓰지 말 것): "${cta}"`,
     },
     ...p.frames.flatMap((f): ResponseInputContent[] => [
       { type: "input_text", text: `${f.t.toFixed(1)}초` },
@@ -107,6 +110,6 @@ export async function makeVideoPlan(p: {
   if (!out) throw new Error("대본을 만들지 못했어요.");
   // 원본을 40자 넘게 그대로 옮겼으면 한 번 다시 쓴다 (타임투와 같은 기준)
   if (!p.retry && copiedRun(out.lines.map((l) => l.text).join(" "), p.caption)) return makeVideoPlan({ ...p, retry: true });
-  return { hook: out.hook.slice(0, 2), lines: withEnds(out.lines.slice(0, 30), d), caption: tidyCaption(out.caption, cta), cta };
+  return { hook: out.hook.slice(0, 2), lines: withEnds(out.lines.slice(0, 30), d), caption: tidyCaption(out.caption, cta), cta, pinned: pinnedFor(cta), dm: dmFor() };
 }
 

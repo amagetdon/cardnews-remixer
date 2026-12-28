@@ -74,10 +74,10 @@ const BASE = `http://127.0.0.1:${PORT}`;
     assert.ok(await page.isVisible("text=3번 장"));
     await page.locator(".slide-rail > .card >> nth=0").locator("textarea").first().fill( "직접 고친\n표지 제목");
     await page.locator(".slide-rail > .card >> nth=1").locator("textarea").first().fill( "직접 고친 본문");
-    // 결과 화면은 완성본 + 글 고치기만 — 디자인 고치는 칸(템플릿 고치기·글꼴·모양·워터마크 입력)은 없다
+    // 결과 화면은 완성본 + 글 수정만 — 디자인 고치는 칸(템플릿 수정·글꼴·모양·워터마크 입력)은 없다
     assert.equal(await page.locator("#watermark").count(), 0);
     assert.equal(await page.locator("button:has-text('모양')").count(), 0);
-    assert.equal(await page.locator("text=템플릿 만들기 · 고치기").count(), 0);
+    assert.equal(await page.locator("text=템플릿 만들기 · 수정").count(), 0);
     const first = page.locator(".preview-frame >> nth=0");
     assert.ok(await first.getByText("직접 고친").isVisible());
     assert.ok(await first.getByText("[광고]").isVisible());
