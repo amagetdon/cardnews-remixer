@@ -12,7 +12,8 @@ import { concatVideos, sourceThumb } from "@/lib/video/concat";
 import { MESS_MAX, MESS_OK, canClean, cleanVideo, sourceMess, type OverlayFinder } from "@/lib/video/clean";
 import { breakKorean } from "@/lib/video/kbreak";
 import { planCuts, repeatedCuts, sceneWindows, type Cut } from "@/lib/video/shots";
-import { DEFAULT_SPEED, DEFAULT_VSPEED, VSPEEDS, ctaPlayedFull, forSpeech, layout, louder, polish } from "@/lib/video/voice";
+import { BREATH, DEFAULT_SPEED, DEFAULT_VSPEED, VSPEEDS, ctaPlayedFull, forSpeech, layout, louder, trimBreaths } from "@/lib/video/voice";
+import { groupLines, lineStarts } from "@/lib/video/sentence";
 import { DEFAULT_VOICE, OPT_KEY, OPT_KEY_OLD, editStyle, loadRefRhythm, rhythmMaxChars, rhythmPrompt, validVoice, type EditStyleId } from "@/lib/video/prefs";
 import { CoverMaker, RefPick, StylePick, VoicePick } from "@/components/video/VideoExtras";
 import { allPersonas, lengthRange, loadPicked, savePicked, type Persona } from "@/lib/video/persona";
@@ -378,7 +379,7 @@ export default function VideoApp() {
         prog.set("script", "done");
       }
 
-      let narration: { lines: Line[]; clips: AudioBuffer[] } | null = null;
+      let narration: { lines: Line[]; clips: AudioBuffer[]; at?: number[] } | null = null;
       // 목소리를 끄고 만들면 자막은 읽는 속도에 맞춰 보여 준다
       let lines = opt.narration ? plan.lines : readableLines(plan.lines, duration);
       /** 컷 편집 (목소리를 켰을 때) — 자막 1줄 = 목소리 1조각 = 화면 1컷, 빈 곳 없이 이어 붙임 */
@@ -394,34 +395,37 @@ export default function VideoApp() {
           const span = Math.max(0.8, l.end - l.start);
           return ps.map((text, j) => ({ text, scene: (l.scene ?? l.start) + (j * Math.min(1.5, span)) / Math.max(1, ps.length) }));
         });
-        // ② 줄마다 읽기 (영어는 읽는 소리로, 마침표·이모지 빼고). 마지막은 댓글 안내 — 따로 한 줄
-        const say = [...parts.map((p) => forSpeech(p.text)), forSpeech(plan.cta)];
-        const audio = await speakOwn(say, opt.voice, (f, text) => prog.tick("voice", f * 0.6, text));
-        prog.tick("voice", 0.6, "말 사이 빈 곳을 자르고 빠르기를 맞추는 중");
+        // ② 이어지는 줄은 한 문장으로 묶어 통째로 읽는다 (줄마다 따로 읽으면 말이 뚝뚝 끊긴다). 마지막은 댓글 안내 — 따로 한 문장
+        const spoken = parts.map((p) => forSpeech(p.text));
+        const sents = groupLines(spoken);
+        const audio = await speakOwn([...sents.map((x) => x.text), forSpeech(plan.cta)], opt.voice, (f, text) => prog.tick("voice", f * 0.6, text));
+        prog.tick("voice", 0.6, "말 사이 빈 곳만 자르는 중");
         const raw = audio.every(Boolean) ? await decodeClips(audio) : [];
-        if (raw.length === parts.length + 1) {
-          // ③ 앞뒤·중간 쉼과 숨소리를 자르고 1.4배(설정) — 음 높이는 그대로
+        if (raw.length === sents.length + 1) {
+          // ③ 앞뒤와 긴 쉼만 자르고(짧은 숨은 남김) 빠르기(설정)를 맞춘다 — 음 높이는 그대로
           const speed = Math.min(1.8, Math.max(0.8, opt.speed || DEFAULT_SPEED));
-          const clips = raw.map((b) => {
-            const y = louder(polish(b.getChannelData(0), b.sampleRate, speed));
+          const inner: number[][] = [];
+          const clips = raw.map((b, k) => {
+            const y = louder(trimBreaths(b.getChannelData(0), b.sampleRate, speed));
+            inner.push(sents[k] ? lineStarts(y, b.sampleRate, spoken.slice(sents[k].from, sents[k].to)) : [0]);
             const nb = new AudioBuffer({ length: Math.max(1, y.length), sampleRate: b.sampleRate, numberOfChannels: 1 });
             nb.copyToChannel(y as Float32Array<ArrayBuffer>, 0);
             return nb;
           });
-          // ④ 빈 곳 없이 이어 놓기 (줄 사이 0.06초), 댓글 안내는 끝까지 읽고 0.4초 뒤 끝
-          const lay = layout(clips.map((c) => c.duration), editStyle(opt.style).gap);
+          // ④ 문장 사이는 숨 한 번만 두고 이어 놓기, 댓글 안내는 끝까지 읽고 0.4초 뒤 끝. 줄 시작 = 문장 시작 + 문장 안 자리
+          const lay = layout(clips.map((c) => c.duration), Math.max(BREATH.between, editStyle(opt.style).gap));
           const total = lay.total!;
           const ctaAt = lay[lay.length - 1].start;
-          lines = parts.map((p, i) => ({ text: p.text, start: lay[i].start, end: lay[i + 1].start, scene: p.scene }));
+          const starts = lay.flatMap((x, k) => inner[k].map((t) => x.start + t));
+          lines = parts.map((p, i) => ({ text: p.text, start: starts[i], end: starts[i + 1], scene: p.scene }));
           // ⑤ 컷: 줄마다 AI 가 고른 장면, 같은 장면 반복 없이. 댓글 안내 컷은 첫 줄(후킹) 장면 근처 = 제품이 잘 보이는 곳
-          const starts = lay.map((x) => x.start);
           const durs = starts.map((st, i) => (starts[i + 1] ?? total) - st);
           // 소스는 영상 빠르기(기본 1.2배)로 재생 — 한 컷이 쓰는 소스 길이 = 화면 길이 × 빠르기
           // 쓸 수 있는 구간 = AI 가 줄마다 고른 '그 제품' 장면 근처만 (소스 끝의 다른 제품 화면으로 밀려나지 않게)
           const allowed = sceneWindows(parts.map((p) => p.scene), duration, 1.5, 5 * vsp());
           const cuts = planCuts([...parts.map((p) => p.scene), parts[0]?.scene ?? 0], durs.map((d) => d * vsp()), starts, duration, { allowed, reuseLast: true });
           edit = { cuts, total, ctaAt, allowed };
-          narration = { lines: [...lines, { text: plan.cta, start: ctaAt, end: total }], clips };
+          narration = { lines: [...lines, { text: plan.cta, start: ctaAt, end: total }], clips, at: lay.map((x) => x.start) };
         }
         prog.set("voice", "done");
       }

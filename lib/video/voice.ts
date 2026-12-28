@@ -144,6 +144,23 @@ export function polish(x: Float32Array, rate: number, speed = DEFAULT_SPEED): Fl
   return tighten(stretch(tighten(x, rate), rate, speed), rate);
 }
 
+/** 문장을 통째로 읽은 소리에서 이만큼 넘게 비면 자른다 / 자른 뒤 남기는 숨 (문장 안, 문장 사이) */
+export const BREATH = { over: 0.16, keep: 0.1, between: 0.12 };
+
+/**
+ * 문장 다듬기 — 앞뒤 빈 곳과 긴 쉼만 자르고 말은 그대로 둔다. 쉼은 아예 없애지 않고 원래 숨소리를 조금 남긴다(뚝뚝 끊겨 들리지 않게).
+ */
+export function trimBreaths(x: Float32Array, rate: number, speed = 1): Float32Array {
+  const y = stretch(x, rate, speed);
+  const ch = voicedChunks(y, rate, { ratio: 0.02, minSilence: BREATH.over, pad: BREATH.keep / 2, win: SILENCE.win });
+  if (!ch.length) return y;
+  const fade = Math.round(rate * 0.008);
+  const out = new Float32Array(ch.reduce((a, [s, e]) => a + e - s, 0));
+  let o = 0;
+  for (const [s, e] of ch) for (let i = s; i < e; i++) out[o++] = y[i] * Math.min(1, (i - s) / fade, (e - 1 - i) / fade);
+  return out;
+}
+
 /**
  * 줄마다 소리 크기를 릴스에 맞게 키운다 — 말하는 부분의 평균 크기를 같은 값(-15dB)으로, 튀는 소리는 부드럽게 눌러 깨지지 않게.
  */
