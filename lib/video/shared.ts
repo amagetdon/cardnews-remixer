@@ -28,7 +28,7 @@ export function withEnds(lines: { start: number; text: string; scene?: number }[
 
 /** 돈작가 목소리 — 돈작가 맥에서 VoxCPM2 로 읽는 무료 목소리. 실제 사람이 아니라 글로 설명해 만든 가상 목소리 (미리 듣기: public/voices) */
 export const OWN_VOICES = [
-  { id: "yuri", sex: "f", label: "유리 · 또박또박한 아나운서", base: 1.1 },
+  { id: "yuri", sex: "f", label: "유리 · 텐션 높은 쇼핑 리뷰어", base: 1.1 },
   { id: "jia", sex: "f", label: "지아 · 밝고 친근한 언니", base: 1.1 },
   { id: "seoyeon", sex: "f", label: "서연 · 차분한 내레이션", base: 1.08 },
   { id: "haeun", sex: "f", label: "하은 · 발랄한 20대", base: 1.15 },
