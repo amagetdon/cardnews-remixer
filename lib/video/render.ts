@@ -254,7 +254,8 @@ export async function renderEdited(
       draw(Math.max(0, t));
       if (wasPaused(active))
         return void holdPlay(active, rec, ac).then(() => {
-          lastTick = performance.now(); // 기다린 시간은 '화면 멈춤'으로 세지 않는다 (녹화도 멈춰 있었다)
+          lastTick = performance.now();
+          stall = Math.max(stall, 9); // 이어 붙은 자리에서 목소리가 0.2~0.5초 끊긴다 → '멈춤'으로 알려 돌아온 뒤 한 번 다시 굽게 한다
           nextFrame(tick);
         }, reject);
       nextFrame(tick);
