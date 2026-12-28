@@ -49,9 +49,9 @@ export default function MediaPicker({ accountId, value, onChange }: { accountId:
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={m.thumb} alt="" loading="lazy" />
               ) : (
-                <span className="adm-media-noimg">{m.mediaType === "VIDEO" ? t("릴스", "Reel") : t("게시물", "Post")}</span>
+                <span className="adm-media-noimg">{m.mediaType === "VIDEO" ? t("영상", "Reel") : t("사진", "Post")}</span>
               )}
-              {m.mediaType === "VIDEO" && <span className="adm-media-kind">{t("릴스", "Reel")}</span>}
+              {m.mediaType === "VIDEO" && <span className="adm-media-kind">{t("영상", "Reel")}</span>}
               {on && <span className="adm-media-check">✓</span>}
             </button>
           );

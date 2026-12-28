@@ -110,3 +110,5 @@ a.strip-card:focus-visible { outline: 3px solid var(--primary); outline-offset: 
   [data-design="v2"] .hero-art { position: sticky; bottom: 0; }
   [data-design="v2"] .hero-video .hero-art { justify-self: start; max-width: none; width: clamp(100%, calc(50% + 50vw - 324px), 127%); margin-left: -3%; }
 }
+/* 폰은 칸이 좁아서 정해 둔 줄바꿈 대신 자연스럽게 흐르게 */
+@media (max-width: 980px) { [data-design="v2"] .hero-br { display: none; } }

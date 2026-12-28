@@ -124,7 +124,7 @@ export function RefPick() {
           </b>
         </div>
       ) : (
-        <p className="hint" style={{ margin: 0 }}>잘 된 릴스 하나를 올리면 컷 속도를 재서 그 리듬으로 대본 줄 길이와 컷을 맞춰요. 영상은 이 브라우저에서만 재고 저장하지 않아요.</p>
+        <p className="hint" style={{ margin: 0 }}>잘 된 영상 하나를 올리면 컷 속도를 재서 그 리듬으로 대본 줄 길이와 컷을 맞춰요. 영상은 이 브라우저에서만 재고 저장하지 않아요.</p>
       )}
       <div className="row" style={{ gap: 6 }}>
         <label className="btn btn-secondary btn-sm">
@@ -184,12 +184,12 @@ export function CoverMaker({ src, hook, at, boxes }: { src: string; hook: string
   return (
     <div className="vd-cover">
       <button type="button" className="btn btn-secondary" onClick={make} disabled={busy}>
-        {busy ? "표지 만드는 중…" : url ? "🖼 표지 다시 만들기" : "🖼 릴스 표지(커버) 만들기"}
+        {busy ? "표지 만드는 중…" : url ? "🖼 표지 다시 만들기" : "🖼 영상 표지(커버) 만들기"}
       </button>
       {url && (
         <div className="row" style={{ gap: 10, alignItems: "flex-end", marginTop: 8 }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={url} alt="릴스 표지" style={{ width: 120, aspectRatio: "9/16", borderRadius: 10, objectFit: "cover" }} />
+          <img src={url} alt="영상 표지" style={{ width: 120, aspectRatio: "9/16", borderRadius: 10, objectFit: "cover" }} />
           <a className="btn btn-primary btn-sm" href={url} download="cover.png">표지 내려받기</a>
         </div>
       )}

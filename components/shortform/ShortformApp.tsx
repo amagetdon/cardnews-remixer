@@ -71,7 +71,7 @@ export default function ShortformApp() {
         caption = r.caption;
       }
       const v = await loadVideo(s);
-      if (v.duration > 90) throw new Error("90초가 넘는 영상은 못 만들어요. 짧은 릴스로 시도해 주세요.");
+      if (v.duration > 90) throw new Error("90초가 넘는 영상은 못 만들어요. 짧은 영상으로 시도해 주세요.");
       const { boxes, frames } = await analyzeVideo(v);
       set("fetch", "done");
 
@@ -131,10 +131,10 @@ export default function ShortformApp() {
     <div className="sf">
       <div className="card">
         <h1>숏폼 영상 만들기</h1>
-        <p className="lead">쇼핑 릴스 링크를 넣으면 원본 자막·워터마크를 가리고, 한국어 자막을 새로 각색해서 얹어 드려요.</p>
+        <p className="lead">쇼핑 영상 링크를 넣으면 원본 자막·워터마크를 가리고, 한국어 자막을 새로 각색해서 얹어 드려요.</p>
         <div className="sf-inputs">
           <label className="sf-field">
-            <span>릴스 링크</span>
+            <span>영상 링크</span>
             <input
               type="url"
               placeholder="https://www.instagram.com/reel/..."

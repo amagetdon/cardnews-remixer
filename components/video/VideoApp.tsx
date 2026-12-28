@@ -67,11 +67,11 @@ const VIDEO_PROGRESS: ProgressConfig<StepKey> = {
 };
 /** 멈춘 단계별 '어떻게 고치나' */
 const FIX: Record<StepKey, string> = {
-  fetch: "링크가 맞는지, 공개 계정의 릴스인지 확인해 주세요. 계속 안 되면 '영상 파일 직접 올리기'로 올려 주세요.",
+  fetch: "링크가 맞는지, 공개 계정의 영상인지 확인해 주세요. 계속 안 되면 '영상 파일 직접 올리기'로 올려 주세요.",
   analyze: "영상 파일이 깨졌거나 너무 길 수 있어요. 90초 이하의 다른 영상으로 다시 해 주세요.",
   clean: "만드는 동안 이 탭을 켜 두세요. 계속 안 되면 설정에서 '원본 글자·워터마크 자동으로 지우기'를 끄고 다시 해 보세요.",
   join: "만드는 동안 이 탭을 켜 두세요. 계속 안 되면 소스를 하나만 골라 보세요.",
-  look: "영상 파일이 깨졌을 수 있어요. 다른 릴스로 다시 해 주세요.",
+  look: "영상 파일이 깨졌을 수 있어요. 다른 영상으로 다시 해 주세요.",
   search: "같은 제품 영상을 못 찾았어요. '소스 직접 고르기'에서 검색어를 바꾸거나 영상을 직접 올려 주세요.",
   download: "잠시 뒤 다시 눌러 주세요. 계속 안 되면 '소스 직접 고르기'에서 영상을 직접 올려 주세요.",
   terms: "API 연결에서 OpenAI 키가 연결돼 있는지 확인해 주세요. 검색어는 아래 칸에 직접 써도 돼요.",
@@ -875,7 +875,7 @@ export default function VideoApp() {
   };
   const startFind = () => {
     if (blockedByGate()) return;
-    if (!url.trim()) return setError("릴스 주소를 붙여 넣어 주세요.");
+    if (!url.trim()) return setError("영상 주소를 붙여 넣어 주세요.");
     lastRun.current = "auto";
     void autoRun(url);
   };
@@ -905,7 +905,7 @@ export default function VideoApp() {
       window.scrollTo(0, 0);
       return;
     }
-    if (mode === "home" && !link.trim()) return setError("릴스 주소를 붙여 넣어 주세요.");
+    if (mode === "home" && !link.trim()) return setError("영상 주소를 붙여 넣어 주세요.");
     if (mode === "manual" && !file) return setError("영상을 먼저 골라 주세요.");
     void make(link);
   };
@@ -1073,7 +1073,7 @@ export default function VideoApp() {
           {error && <div className="notice notice-error" role="alert">{error}</div>}
 
           <div className="card stack">
-            <label className="field-label" htmlFor="url">인스타그램 릴스 주소</label>
+            <label className="field-label" htmlFor="url">인스타그램 영상 주소</label>
             <input
               id="url"
               type="url"
@@ -1092,7 +1092,7 @@ export default function VideoApp() {
               원본 영상 그대로 각색하기
             </button>
             <p className="muted small" style={{ margin: 0 }}>
-              버튼 한 번이면 끝: 소스 찾기 → 고르기 → 받기 → 이어 붙이기 → 대본·목소리·자막. 주소 얻는 법: 인스타그램 릴스 오른쪽 아래 ⋯ (또는 종이비행기) → <b>링크 복사</b>
+              버튼 한 번이면 끝: 소스 찾기 → 고르기 → 받기 → 이어 붙이기 → 대본·목소리·자막. 주소 얻는 법: 인스타그램 영상 오른쪽 아래 ⋯ (또는 종이비행기) → <b>링크 복사</b>
             </p>
           </div>
 

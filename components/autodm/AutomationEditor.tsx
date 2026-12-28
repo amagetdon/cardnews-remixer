@@ -92,10 +92,10 @@ export default function AutomationEditor({ accounts, initial, onDone }: Props) {
               ))}
             </div>
             {c.postScope === "specific" && account && <MediaPicker accountId={account.id} value={c.mediaIds} onChange={(v) => set({ mediaIds: v })} />}
-            {c.postScope === "all" && <p className="small muted" style={{ margin: 0 }}>{t("앞으로 올릴 게시물·릴스까지 전부 적용돼요.", "Applies to every post and reel, including future ones.")}</p>}
+            {c.postScope === "all" && <p className="small muted" style={{ margin: 0 }}>{t("앞으로 올릴 사진·영상까지 전부 적용돼요.", "Applies to every post and reel, including future ones.")}</p>}
             {c.postScope === "next" && (
               <p className="small muted" style={{ margin: 0 }}>
-                {t("게시물 올리기 전에 미리 켜 두세요. 켠 뒤 처음 올리는 게시물·릴스에 자동으로 붙고, 그다음부터는 그 게시물 댓글에만 보내요.", "Turn it on before you publish. It attaches to the first post or reel you publish after that, and replies only to that post's comments.")}
+                {t("게시물 올리기 전에 미리 켜 두세요. 켠 뒤 처음 올리는 사진·영상에 자동으로 붙고, 그다음부터는 그 게시물 댓글에만 보내요.", "Turn it on before you publish. It attaches to the first post or reel you publish after that, and replies only to that post's comments.")}
               </p>
             )}
             {c.postScope === "specific" && initial.config.boundAt && (
