@@ -174,15 +174,30 @@ export function trimBreaths(x: Float32Array, rate: number, speed = 1): Float32Ar
 }
 
 /**
- * 줄마다 소리 크기를 릴스에 맞게 키운다 — 말하는 부분의 평균 크기를 같은 값(-15dB)으로.
+ * 줄마다 소리 크기를 릴스에 맞게 키운다 — 말하는 부분의 평균 크기를 같은 값(완성본 약 -15 LUFS)으로.
  * 큰 소리는 파형을 찌그러뜨리지 않고(지지직거림) 그 둘레의 크기를 천천히 낮춰 0.9 안에 넣는다.
  */
-export function louder(x: Float32Array, target = 0.178, rate = 24000): Float32Array {
-  let sum = 0,
+export function louder(x: Float32Array, target = 0.24, rate = 24000): Float32Array {
+  // 큰 곳을 낮추면 전체가 작아지므로, 원하는 크기가 될 때까지 몇 번 더 맞춘다 (세게 눌리지 않게 처음의 1.8배까지만)
+  let y = fit(x, target, rate);
+  for (let k = 0, t = target; k < 3; k++) {
+    const now = talkRms(y);
+    if (!now || now > target * 0.96) break;
+    t = Math.min(target * 1.8, (t * target) / now);
+    y = fit(x, t, rate);
+  }
+  return y;
+}
+const talkRms = (x: Float32Array) => {
+  let s = 0,
     n = 0;
-  for (const v of x) if (Math.abs(v) > 0.01) ((sum += v * v), n++);
-  if (!n) return x;
-  const g = Math.min(6, target / Math.sqrt(sum / n));
+  for (const v of x) if (Math.abs(v) > 0.01) ((s += v * v), n++);
+  return n ? Math.sqrt(s / n) : 0;
+};
+function fit(x: Float32Array, target: number, rate: number): Float32Array {
+  const now = talkRms(x);
+  if (!now) return x;
+  const g = Math.min(10, target / now);
   const top = 0.9;
   const B = Math.max(1, Math.round(rate * 0.005)); // 5ms 칸마다 필요한 만큼만 낮춘다
   const m = Math.ceil(x.length / B);
