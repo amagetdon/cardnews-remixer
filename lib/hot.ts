@@ -21,5 +21,6 @@ export type HotData = {
 };
 
 const REPO = process.env.HOT_DATA_REPO || "amagetdon/cardnews-remixer";
+export const hotRepo = REPO;
 const BRANCH = process.env.HOT_DATA_BRANCH || "hot-data";
 export const hotRawUrl = (file: string) => `https://raw.githubusercontent.com/${REPO}/${BRANCH}/${file}`;

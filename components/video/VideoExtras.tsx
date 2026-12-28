@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { VOICES } from "@/lib/video/shared";
+import { OWN_VOICES, VOICES } from "@/lib/video/shared";
+import { isOwnVoice, ownSample } from "@/lib/video/own-voice";
 import { DEFAULT_SPEED, SPEEDS, polish } from "@/lib/video/voice";
 import { EDIT_STYLES, loadFavVoices, loadRefRhythm, saveFavVoices, saveRefRhythm, type RefRhythm } from "@/lib/video/prefs";
 import { measureRhythm } from "@/lib/video/rhythm";
@@ -17,7 +18,11 @@ export function VoicePick({ voice, speed, disabled, onChange }: { voice: string;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => setFav(loadFavVoices()), []);
-  const list = [...VOICES].sort((a, b) => Number(fav.includes(b.id)) - Number(fav.includes(a.id)));
+  const byFav = <T extends { id: string }>(l: readonly T[]) => [...l].sort((a, b) => Number(fav.includes(b.id)) - Number(fav.includes(a.id)));
+  const groups = [
+    { name: "돈작가 목소리 (무료)", list: byFav(OWN_VOICES) },
+    { name: "OpenAI 목소리 (내 키 사용)", list: byFav(VOICES) },
+  ];
   const star = () => {
     const next = fav.includes(voice) ? fav.filter((x) => x !== voice) : [...fav, voice];
     setFav(next);
@@ -27,12 +32,20 @@ export function VoicePick({ voice, speed, disabled, onChange }: { voice: string;
     setBusy(true);
     setErr(null);
     try {
-      const r = await fetch("/api/video/tts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lines: [SAMPLE], voice }) });
-      const j = await r.json();
-      if (!r.ok || !j.audio?.[0]) throw new Error(j.error || "미리 듣기를 못 했어요.");
+      let bytes: ArrayBuffer;
+      if (isOwnVoice(voice)) {
+        // 돈작가 목소리는 미리 만들어 둔 샘플을 바로 들려준다 (맥을 부르지 않음)
+        const r = await fetch(ownSample(voice));
+        if (!r.ok) throw new Error("미리 듣기를 못 했어요.");
+        bytes = await r.arrayBuffer();
+      } else {
+        const r = await fetch("/api/video/tts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lines: [SAMPLE], voice }) });
+        const j = await r.json();
+        if (!r.ok || !j.audio?.[0]) throw new Error(j.error || "미리 듣기를 못 했어요.");
+        bytes = Uint8Array.from(atob(j.audio[0]), (c) => c.charCodeAt(0)).buffer;
+      }
       const ac = new AudioContext();
-      const bytes = Uint8Array.from(atob(j.audio[0]), (c) => c.charCodeAt(0));
-      const buf = await ac.decodeAudioData(bytes.buffer);
+      const buf = await ac.decodeAudioData(bytes);
       const y = polish(buf.getChannelData(0), buf.sampleRate, speed);
       const nb = new AudioBuffer({ length: Math.max(1, y.length), sampleRate: buf.sampleRate, numberOfChannels: 1 });
       nb.copyToChannel(y as Float32Array<ArrayBuffer>, 0);
@@ -53,11 +66,15 @@ export function VoicePick({ voice, speed, disabled, onChange }: { voice: string;
         <span id="vd-voice-l">AI 목소리</span>
         <div className="row" style={{ gap: 6, flexWrap: "nowrap" }}>
           <select aria-labelledby="vd-voice-l" value={voice} onChange={(e) => onChange({ voice: e.target.value })} disabled={disabled} style={{ flex: 1 }}>
-            {list.map((v) => (
-              <option key={v.id} value={v.id}>
-                {fav.includes(v.id) ? "★ " : ""}
-                {v.label}
-              </option>
+            {groups.map((g) => (
+              <optgroup key={g.name} label={g.name}>
+                {g.list.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {fav.includes(v.id) ? "★ " : ""}
+                    {v.label}
+                  </option>
+                ))}
+              </optgroup>
             ))}
           </select>
           <button type="button" className="btn btn-secondary btn-sm" onClick={star} disabled={disabled} aria-pressed={fav.includes(voice)} title="즐겨찾기">
