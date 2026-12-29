@@ -18,6 +18,12 @@ export function quietRange(total: number, maxChars: number): { lines: number; mi
   return { lines, min: lines * 5, max: Math.max(lines * 5 + 12, Math.round(lines * maxChars * 0.85)) };
 }
 
+/** 적어도 이만큼은 있어야 자막이 휑하지 않은 줄 수 — 목표보다 한 줄까지만 적어도 된다 */
+export const minQuietLines = (target: number) => Math.max(3, target - 1);
+
+/** 군더더기로 고른 줄 중 실제로 빼도 되는 것만 — 줄 수가 최소 아래로 내려가지 않게 */
+export const capOmit = (omit: number[], count: number, target: number) => omit.slice(0, Math.max(0, count - minQuietLines(target)));
+
 /** 읽는 데 필요한 시간(초) */
 const need = (t: string) => Math.max(1.1, 0.35 + t.replace(/\s/g, "").length * 0.11);
 
