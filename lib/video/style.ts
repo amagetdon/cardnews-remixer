@@ -146,7 +146,7 @@ export const VIDEO_TEMPLATES: VideoTemplate[] = [
     // 집콕(@zip.kok_) 쇼핑숏폼에서 검증한 스타일 (캡컷 레퍼런스 0922_2): 본문 KCC간판체 흰 글씨 + 검정 테두리, [광고]·워터마크는 배민 연성체.
     // 전환·애니메이션 없이 글꼴·싱크·속도로. KCC간판체(한국저작권위원회)·배민 연성체 모두 무료 상업 사용·웹 임베딩 가능 글꼴.
     id: "v-zipkok",
-    name: "집콕 스타일",
+    name: "쇼핑 후기 스타일",
     builtin: true,
     hook: { font: "KCCGanpan", weight: 400, size: HOOK_SIZE, color: "#ffffff", accent: "#ffffff", mode: "outline", bg: "#000000", y: 0.178, stroke: 0.14 },
     sub: { font: "KCCGanpan", weight: 400, size: 58, color: "#ffffff", mode: "outline", bg: "#000000", y: 0.74, stroke: 0.14 },

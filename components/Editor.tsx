@@ -312,7 +312,7 @@ export default function Editor({ recipe, commerce, slides, captionBody, dmConten
       {askRestart && (
         <div className="notice notice-info">
           <p style={{ margin: "0 0 12px" }}>
-            처음 화면으로 돌아가면 <b>지금 만든 카드뉴스는 사라져요.</b> 괜찮으세요?
+            처음 화면으로 돌아가면 <b>지금 만든 사진은 사라져요.</b> 괜찮으세요?
           </p>
           <div className="row">
             <button className="btn btn-secondary" onClick={() => setAskRestart(false)}>아니요, 계속 할게요</button>

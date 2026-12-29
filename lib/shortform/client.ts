@@ -48,7 +48,7 @@ export function loadVideo(src: string): Promise<HTMLVideoElement> {
     };
     v.onerror = () => {
       clearTimeout(t);
-      reject(new Error("영상을 열지 못했어요. 다른 릴스로 시도하거나 영상 파일을 직접 올려 주세요."));
+      reject(new Error("영상을 열지 못했어요. 다른 영상으로 시도하거나 영상 파일을 직접 올려 주세요."));
     };
   });
 }

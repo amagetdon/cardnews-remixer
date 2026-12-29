@@ -38,7 +38,7 @@ export default function HotStrip({ kind }: { kind: "photo" | "video" }) {
   return (
     <section className="strip">
       <div className="strip-head">
-        <h2>요즘 댓글 많은 {kind === "video" ? "릴스" : "카드뉴스"}</h2>
+        <h2>요즘 댓글 많은 {kind === "video" ? "영상" : "사진"}</h2>
         <Link href={kind === "video" ? "/video/hot" : "/hot"}>전체 보기</Link>
       </div>
       {/* 오른쪽에서 왼쪽으로 계속 흐른다. 이어 보이게 같은 줄을 두 번 놓는다 (둘째 줄은 화면 읽기·탭 이동에서 뺌) */}

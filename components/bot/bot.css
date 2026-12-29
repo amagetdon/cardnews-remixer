@@ -1,0 +1,45 @@
+/* 돈어시 — 오른쪽 아래에 늘 떠 있는 도우미 */
+.bot { position: fixed; right: 24px; bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 40; display: grid; justify-items: end; gap: 12px; }
+/* 아래에 '승인하고 내려받기' 같은 고정 줄이 있으면 그 위로 */
+body:has(.approve-bar) .bot { bottom: calc(104px + env(safe-area-inset-bottom)); }
+.bot-fab { position: relative; display: block; width: 68px; height: 68px; padding: 0; border: 3px solid #fff; border-radius: 50%; background: #2b6fff; box-shadow: 0 10px 28px rgba(8, 32, 98, 0.35); cursor: pointer; transition: transform 0.15s; }
+.bot-fab:hover { transform: translateY(-3px) scale(1.04); }
+.bot-fab img { display: block; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.bot-fab span { position: absolute; left: 50%; bottom: -8px; translate: -50% 0; padding: 2px 9px; border-radius: 99px; background: #0b1c4d; color: #fff; font: inherit; font-size: 12px; font-weight: 800; white-space: nowrap; }
+.bot button:focus-visible, .bot a:focus-visible, .bot textarea:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+.bot-box { display: flex; flex-direction: column; width: 380px; height: min(580px, calc(100dvh - var(--header-h, 120px) - 130px)); min-height: 320px; overflow: hidden; border: 1px solid var(--line); border-radius: 22px; background: var(--surface); color: var(--text); box-shadow: 0 24px 60px rgba(8, 32, 98, 0.28); }
+.bot-box header { display: flex; align-items: center; gap: 10px; padding: 12px 14px; background: #2b6fff; color: #fff; }
+.bot-box header img { border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.85); }
+.bot-box header div { flex: 1; min-width: 0; display: grid; line-height: 1.35; }
+.bot-box header b { font-size: 1.05rem; }
+.bot-box header small { font-size: 0.8rem; }
+.bot-box header button { min-width: 36px; height: 36px; border: 0; border-radius: 10px; background: rgba(255, 255, 255, 0.18); color: #fff; font: inherit; font-size: 0.85rem; font-weight: 700; cursor: pointer; }
+.bot-box header .bot-new { padding: 0 10px; }
+.bot-log { flex: 1; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 14px; padding: 16px 14px; background: var(--bg-soft); }
+.bot-turn { display: grid; gap: 8px; justify-items: start; }
+.bot-turn.me { justify-items: end; }
+.bot-msg { max-width: 88%; width: fit-content; padding: 10px 14px; border-radius: 4px 16px 16px 16px; background: var(--surface); border: 1px solid var(--line); font-size: 0.95rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.me .bot-msg { border-radius: 16px 4px 16px 16px; background: #2b6fff; border-color: #2b6fff; color: #fff; }
+.bot-note { margin: 0; max-width: 92%; font-size: 0.82rem; color: var(--muted); }
+.bot-links, .bot-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.bot-links > *, .bot-chips > * { display: inline-flex; align-items: center; min-height: 38px; padding: 0 14px; border-radius: 12px; font: inherit; font-size: 0.88rem; font-weight: 700; text-decoration: none; cursor: pointer; }
+.bot-links > * { border: 0; background: #2b6fff; color: #fff; }
+.bot-chips > * { border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); text-align: left; }
+.bot-chips > *:hover { border-color: var(--primary); }
+.bot-box form { display: flex; gap: 8px; padding: 12px; border-top: 1px solid var(--line); }
+.bot-box form textarea { flex: 1; min-width: 0; min-height: 44px; max-height: 110px; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); color: var(--text); font: inherit; font-size: 16px; line-height: 1.4; resize: none; field-sizing: content; }
+.bot-box form button { padding: 0 16px; border: 0; border-radius: 12px; background: #2b6fff; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.bot-box form button:disabled { opacity: 0.45; cursor: default; }
+.bot-dots { display: flex; gap: 5px; padding: 15px 16px; }
+.bot-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); animation: bot-dot 0.9s infinite alternate; }
+.bot-dots i:nth-child(2) { animation-delay: 0.2s; }
+.bot-dots i:nth-child(3) { animation-delay: 0.4s; }
+@keyframes bot-dot { from { opacity: 0.25; } to { opacity: 1; } }
+@media (max-width: 640px) {
+  .bot { right: 14px; bottom: calc(18px + env(safe-area-inset-bottom)); }
+  .bot-fab { width: 58px; height: 58px; }
+  .bot.open { inset: auto 0 0; z-index: 60; justify-items: stretch; }
+  .bot.open .bot-fab { display: none; }
+  .bot-box { width: 100%; height: 82dvh; border-radius: 22px 22px 0 0; }
+}
+@media (prefers-reduced-motion: reduce) { .bot-fab, .bot-dots i { transition: none; animation: none; } }

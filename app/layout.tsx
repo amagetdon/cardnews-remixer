@@ -7,6 +7,9 @@ import Brand from "@/components/Brand";
 import ThemeToggle from "@/components/ThemeToggle";
 import SiteNav from "@/components/SiteNav";
 import AccountButton from "@/components/AccountButton";
+import DonBot from "@/components/bot/DonBot";
+import { isMockMode } from "@/lib/openai";
+import { AUTH_ENABLED } from "@/lib/supabase/env";
 
 export const metadata: Metadata = {
   title: "돈작가 스튜디오",
@@ -45,6 +48,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           </div>
         </header>
         {children}
+        <DonBot demo={!AUTH_ENABLED && isMockMode()} />
       </body>
     </html>
   );

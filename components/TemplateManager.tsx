@@ -75,7 +75,7 @@ const SAMPLE_TEXT: Record<TextRole, string> = {
   body: "매콤달콤한 양념에\n쫄깃한 떡이 가득",
   label: "EDITOR'S PICK",
   number: "01",
-  source: "출처: 카드뉴스 연구소",
+  source: "출처: 돈작가 연구소",
   handle: "@my_account",
   other: "기타 글",
 };

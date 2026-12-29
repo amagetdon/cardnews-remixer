@@ -36,12 +36,12 @@
 [data-design="v2"] .tab { border-bottom-width: 3px; }
 
 /* 만들기 첫 화면 */
-[data-design="v2"] .hero { margin: -32px calc(50% - 50vw) 44px; position: relative; isolation: isolate; background: #2b6fff; color: #fff; }
-/* 배경 그림(흑백)에 메인 블루를 곱해 어둡게 깐다 */
-[data-design="v2"] .hero::before { content: ""; position: absolute; inset: 0; z-index: -2; background: 50% 22% / cover no-repeat; filter: brightness(0.82) contrast(1.1); }
-[data-design="v2"] .hero-photo::before { background-image: url("/studio/photo-bg.webp"); }
-[data-design="v2"] .hero-video::before { background-image: url("/studio/video-bg.webp"); }
-[data-design="v2"] .hero::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(to top, #020a24 0%, rgba(3, 14, 48, 0.86) 24%, rgba(6, 24, 78, 0.45) 52%, rgba(6, 24, 78, 0) 82%), #2b6fff; mix-blend-mode: multiply; }
+[data-design="v2"] .hero { margin: -32px calc(50% - 50vw) 44px; position: relative; isolation: isolate; background: #061f66; color: #fff; }
+/* 배경: 하늘에서 돈이 쏟아지는 그림. 금색이 살게 파랑은 옅게만 덮고, 아래쪽과 글자 뒤(왼쪽)는 어둡게 */
+[data-design="v2"] .hero::before { content: ""; position: absolute; inset: 0 0 auto; z-index: -2; aspect-ratio: 16 / 9; min-height: min(620px, 100%); max-height: 100%; min-width: 100%; background: 60% 0 / cover no-repeat; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+[data-design="v2"] .hero-photo::before { background-image: url("/studio/photo-money.webp"); }
+[data-design="v2"] .hero-video::before { background-image: url("/studio/video-money.webp"); }
+[data-design="v2"] .hero::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(to top, #020a24 0%, rgba(3, 14, 48, 0.82) 22%, rgba(6, 24, 78, 0.3) 55%, rgba(6, 24, 78, 0) 85%), linear-gradient(100deg, rgba(8, 40, 140, 0.66) 0%, rgba(10, 48, 160, 0.44) 36%, rgba(20, 70, 200, 0.06) 64%); }
 [data-design="v2"] .hero-in {
   max-width: 1160px; margin: 0 auto; padding: 56px 24px 0;
   display: grid; column-gap: 40px; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); grid-template-rows: auto 1fr;
@@ -110,3 +110,5 @@ a.strip-card:focus-visible { outline: 3px solid var(--primary); outline-offset: 
   [data-design="v2"] .hero-art { position: sticky; bottom: 0; }
   [data-design="v2"] .hero-video .hero-art { justify-self: start; max-width: none; width: clamp(100%, calc(50% + 50vw - 324px), 127%); margin-left: -3%; }
 }
+/* 폰은 칸이 좁아서 정해 둔 줄바꿈 대신 자연스럽게 흐르게 */
+@media (max-width: 980px) { [data-design="v2"] .hero-br { display: none; } }

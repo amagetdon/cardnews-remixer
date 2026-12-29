@@ -125,7 +125,7 @@ export default function HotReels() {
     <>
       <h1>인기 게시물</h1>
       <p className="lead">
-        상위 쇼핑 릴스를 매일 모아서, 반응 좋은 순서로 보여 드려요.
+        상위 쇼핑 영상을 매일 모아서, 반응 좋은 순서로 보여 드려요.
         {data && (
           <>
             <br />

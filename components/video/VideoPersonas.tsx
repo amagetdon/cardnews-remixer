@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import PersonaFace from "./PersonaFace";
-import { BUILTIN_PERSONAS, PERSONA_COMMON, allPersonas, lengthRange, loadPicked, loadUserPersonas, savePicked, saveUserPersonas, type Persona } from "@/lib/video/persona";
+import { BUILTIN_PERSONAS, PERSONA_COMMON, allPersonas, lengthRange, loadUserPersonas, pickedOne, savePicked, saveUserPersonas, type Persona } from "@/lib/video/persona";
 
 const newId = () => `p-my-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const BLANK: Persona = {
@@ -23,14 +23,14 @@ const BLANK: Persona = {
  */
 export default function VideoPersonas() {
   const [list, setList] = useState<Persona[]>(BUILTIN_PERSONAS);
-  const [pick, setPick] = useState<string[]>(BUILTIN_PERSONAS.map((p) => p.id));
+  const [one, setOne] = useState<string | null>(null);
   const [sel, setSel] = useState<string>(BUILTIN_PERSONAS[1].id);
   const [draft, setDraft] = useState<Persona>(BUILTIN_PERSONAS[1]);
   const [note, setNote] = useState<string | null>(null);
 
   useEffect(() => {
     setList(allPersonas());
-    setPick(loadPicked());
+    setOne(pickedOne());
   }, []);
 
   const choose = (p: Persona) => {
@@ -45,7 +45,7 @@ export default function VideoPersonas() {
   const refresh = (focus?: Persona) => {
     const all = allPersonas();
     setList(all);
-    setPick(loadPicked());
+    setOne(pickedOne());
     if (focus) choose(all.find((x) => x.id === focus.id) ?? all[0]);
   };
 
@@ -66,8 +66,7 @@ export default function VideoPersonas() {
   const remove = () => {
     if (!mine || !window.confirm(`'${draft.name}' 페르소나를 지울까요?`)) return;
     saveUserPersonas(loadUserPersonas().filter((x) => x.id !== draft.id));
-    const left = loadPicked().filter((x) => x !== draft.id);
-    if (left.length) savePicked(left);
+    if (one === draft.id) savePicked([]);
     refresh(BUILTIN_PERSONAS[1]);
   };
   const resetToBase = () => {
@@ -76,22 +75,10 @@ export default function VideoPersonas() {
     setDraft({ ...base, id: draft.id, name: draft.name, builtin: false, from: base.id });
     setNote("기본 내용으로 되돌렸어요. 저장을 눌러야 반영돼요.");
   };
-  const togglePick = (id: string) => {
-    const next = pick.includes(id) ? pick.filter((x) => x !== id) : [...pick, id];
-    if (!next.length) return setNote("하나는 골라 둬야 해요.");
-    setPick(next);
-    savePicked(next);
-  };
-  const onlyThis = () => {
-    setPick([draft.id]);
-    savePicked([draft.id]);
-    setNote(`이제 각색하기는 '${draft.name}' 하나로만 대본을 써요.`);
-  };
-  const resetPicks = () => {
-    const ids = BUILTIN_PERSONAS.map((p) => p.id);
-    setPick(ids);
-    savePicked(ids);
-    setNote("기본 6개를 모두 쓰도록 되돌렸어요.");
+  const use = (id: string | null) => {
+    savePicked(id ? [id] : []);
+    setOne(id);
+    setNote(id ? `이제 '${draft.name}' 페르소나로 영상을 만들어요.` : "이제 AI가 장면에 맞는 페르소나를 알아서 골라요.");
   };
 
   const steps = draft.steps;
@@ -111,7 +98,7 @@ export default function VideoPersonas() {
     <button key={p.id} type="button" className={`vp-item ${p.id === sel ? "on" : ""}`} onClick={() => choose(p)}>
       <PersonaFace p={p} size={56} />
       <b>
-        {pick.includes(p.id) ? "✓ " : ""}
+        {one === p.id ? "✓ " : ""}
         {p.builtin ? p.name : `⭐ ${p.name}`}
       </b>
       <small>{p.desc || "설명 없음"}</small>
@@ -122,7 +109,7 @@ export default function VideoPersonas() {
     <>
       <h1>영상 페르소나 설정</h1>
       <p className="lead">
-        대본을 어떤 짜임과 말투로 쓸지 정해요. 각색하기를 누르면 ✓ 표시한 페르소나마다 대본을 동시에 쓰고, 장면과 가장 잘 맞는 걸로 영상을 만들어요. 나머지는 완성 화면의 &apos;다른 페르소나로 보기&apos;에서 바꿔 볼 수 있어요.
+        대본을 어떤 짜임과 말투로 쓸지 정해요. 하나를 고르면 그 페르소나로 영상을 만들고, 고르지 않으면 AI가 장면에 맞는 걸 알아서 골라요.
       </p>
 
       <div className="vp-wrap">
@@ -133,9 +120,6 @@ export default function VideoPersonas() {
           {list.filter((p) => !p.builtin).map(item)}
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => addMine(BLANK, "내 페르소나")}>
             ＋ 새 페르소나
-          </button>
-          <button type="button" className="link-btn" onClick={resetPicks}>
-            각색하기 기본값(기본 6개 모두)으로
           </button>
         </div>
 
@@ -149,10 +133,14 @@ export default function VideoPersonas() {
           </div>
           {note && <div className="notice">{note}</div>}
           <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-            <label className="vd-check" style={{ fontWeight: 600, display: "flex" }}>
-              <input type="checkbox" checked={pick.includes(draft.id)} onChange={() => togglePick(draft.id)} /> 각색하기에 쓰기
-            </label>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={onlyThis}>이것만 쓰기</button>
+{one === draft.id ? (
+              <>
+                <b className="vp-using">✓ 지금 쓰는 중</b>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => use(null)}>AI가 알아서 고르게 하기</button>
+              </>
+            ) : (
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => use(draft.id)}>이 페르소나로 만들기</button>
+            )}
           </div>
           {ro && (
             <div className="notice small">

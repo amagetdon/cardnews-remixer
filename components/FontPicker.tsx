@@ -96,7 +96,7 @@ export default function FontPicker({ id, value, onChange, sample }: Props) {
                   }}
                 >
                   <span className="fp-name">{f.label}</span>
-                  <Preview fontId={f.id} text={sample || "가나다 카드뉴스 123"} />
+                  <Preview fontId={f.id} text={sample || "가나다 사진 123"} />
                 </button>
               </li>
             ))}
