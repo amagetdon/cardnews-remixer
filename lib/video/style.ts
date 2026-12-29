@@ -40,6 +40,10 @@ export type TextStyle = {
   y: number;
   /** outline 모드 테두리 두께 (글자 크기 대비, 없으면 0.19) */
   stroke?: number;
+  /** 부드러운 그림자 세기 0~1 (outline·shadow 모드). 없으면 예전 그림자 그대로 */
+  soft?: number;
+  /** 글자 기울이기 (0.16 = 살짝). 없으면 바로 섬 */
+  slant?: number;
 };
 export type WatermarkStyle = {
   on: boolean;
@@ -80,67 +84,84 @@ const WM: WatermarkStyle = { on: true, font: "pretendard", size: 30, color: "#ff
 
 export const VIDEO_TEMPLATES: VideoTemplate[] = [
   {
+    // 흰 글씨 두 줄 + 부드러운 그림자 — 수집 영상에서 가장 많이 쓰는 모양
     id: "v-clean",
-    name: "클린 화이트",
+    name: "화이트 볼드",
     builtin: true,
-    hook: { font: "pretendard", weight: 800, size: HOOK_SIZE, color: "#ffffff", accent: "#FFE14D", mode: "outline", bg: "#000000", y: 0.178 },
-    sub: { font: "pretendard", weight: 800, size: 50, color: "#ffffff", mode: "outline", bg: "#000000", y: 0.74 },
-    cta: { font: "pretendard", weight: 800, size: 54, color: "#FFE14D", mode: "outline", bg: "#000000", y: 0.74 },
+    hook: { font: "Paperlogy", weight: 800, size: HOOK_SIZE, color: "#ffffff", accent: "#FFE873", mode: "outline", bg: "#000000", y: 0.178, stroke: 0.1, soft: 0.75 },
+    sub: { font: "pretendard", weight: 700, size: 50, color: "#ffffff", mode: "outline", bg: "#000000", y: 0.74, stroke: 0.1, soft: 0.75 },
+    cta: { font: "pretendard", weight: 700, size: 54, color: "#FFE873", mode: "outline", bg: "#000000", y: 0.74, stroke: 0.1, soft: 0.75 },
     wm: WM,
   },
   {
+    // 둥근 고딕, 둘째 줄만 살구색
+    id: "v-dohyeon",
+    name: "살구 포인트",
+    builtin: true,
+    hook: { font: "Cafe24Ohsquare", weight: 400, size: HOOK_SIZE, color: "#ffffff", accent: "#FFB26B", mode: "outline", bg: "#000000", y: 0.178, stroke: 0.1, soft: 0.75 },
+    sub: { font: "NanumSquareRound", weight: 800, size: 50, color: "#ffffff", mode: "outline", bg: "#000000", y: 0.74, stroke: 0.1, soft: 0.75 },
+    cta: { font: "NanumSquareRound", weight: 800, size: 54, color: "#FFB26B", mode: "outline", bg: "#000000", y: 0.74, stroke: 0.1, soft: 0.75 },
+    wm: WM,
+  },
+  {
+    // 꽉 찬 제목 글씨, 둘째 줄만 하늘색
+    id: "v-news",
+    name: "하늘 포인트",
+    builtin: true,
+    hook: { font: "JalnanGothic", weight: 400, size: HOOK_SIZE, color: "#ffffff", accent: "#5CE9F5", mode: "outline", bg: "#000000", y: 0.178, stroke: 0.1, soft: 0.75 },
+    sub: { font: "BMDOHYEON", weight: 400, size: 56, color: "#ffffff", mode: "outline", bg: "#000000", y: 0.74, stroke: 0.1, soft: 0.75 },
+    cta: { font: "BMDOHYEON", weight: 400, size: 60, color: "#5CE9F5", mode: "outline", bg: "#000000", y: 0.74, stroke: 0.1, soft: 0.75 },
+    wm: WM,
+  },
+  {
+    // 단단한 고딕, 둘째 줄만 노랑
+    id: "v-yellow",
+    name: "노랑 포인트",
+    builtin: true,
+    hook: { font: "GmarketSans", weight: 700, size: HOOK_SIZE, color: "#ffffff", accent: "#FFD43B", mode: "outline", bg: "#000000", y: 0.178, stroke: 0.1, soft: 0.75 },
+    sub: { font: "TmoneyRoundWind", weight: 800, size: 49, color: "#ffffff", mode: "outline", bg: "#000000", y: 0.74, stroke: 0.1, soft: 0.75 },
+    cta: { font: "TmoneyRoundWind", weight: 800, size: 53, color: "#FFD43B", mode: "outline", bg: "#000000", y: 0.74, stroke: 0.1, soft: 0.75 },
+    wm: WM,
+  },
+  {
+    // 살짝 기울인 굵은 글씨 — 빠른 정보 영상
+    id: "v-slant",
+    name: "기울인 강조",
+    builtin: true,
+    hook: { font: "Aggro", weight: 700, size: HOOK_SIZE, color: "#5CE9F5", accent: "#ffffff", mode: "outline", bg: "#000000", y: 0.178, stroke: 0.1, soft: 0.75, slant: 0.16 },
+    sub: { font: "NEXONLv2Gothic", weight: 700, size: 50, color: "#ffffff", mode: "outline", bg: "#000000", y: 0.74, stroke: 0.1, soft: 0.75 },
+    cta: { font: "NEXONLv2Gothic", weight: 700, size: 54, color: "#5CE9F5", mode: "outline", bg: "#000000", y: 0.74, stroke: 0.1, soft: 0.75, slant: 0.16 },
+    wm: WM,
+  },
+  {
+    // 줄마다 검정 상자 + 노랑 안내
     id: "v-blackbox",
     name: "블랙 박스",
     builtin: true,
-    hook: { font: "pretendard", weight: 800, size: HOOK_SIZE, color: "#ffffff", accent: "#7CF7C8", mode: "box", bg: "rgba(0,0,0,0.78)", y: 0.178 },
-    sub: { font: "pretendard", weight: 700, size: 46, color: "#ffffff", mode: "box", bg: "rgba(0,0,0,0.7)", y: 0.74 },
-    cta: { font: "pretendard", weight: 800, size: 50, color: "#111111", mode: "box", bg: "#7CF7C8", y: 0.74 },
+    hook: { font: "SpoqaHanSansNeo", weight: 700, size: HOOK_SIZE, color: "#ffffff", accent: "#ffffff", mode: "box", bg: "rgba(0,0,0,0.88)", y: 0.178 },
+    sub: { font: "IBMPlexSansKR", weight: 700, size: 49, color: "#ffffff", mode: "outline", bg: "#000000", y: 0.74, stroke: 0.1, soft: 0.75 },
+    cta: { font: "IBMPlexSansKR", weight: 700, size: 53, color: "#111111", mode: "box", bg: "#FFD43B", y: 0.74 },
     wm: { ...WM, opacity: 0.55 },
   },
   {
-    id: "v-yellow",
-    name: "노랑 하이라이트",
-    builtin: true,
-    hook: { font: "gmarket", weight: 400, size: HOOK_SIZE, color: "#111111", accent: "#111111", mode: "box", bg: "#FFE14D", y: 0.178 },
-    sub: { font: "pretendard", weight: 800, size: 50, color: "#ffffff", mode: "outline", bg: "#000000", y: 0.74 },
-    cta: { font: "gmarket", weight: 400, size: 52, color: "#111111", mode: "box", bg: "#FFE14D", y: 0.74 },
-    wm: { ...WM, font: "gmarket" },
-  },
-  {
+    // 얇고 둥근 글씨 + 은은한 그림자 — 귀여운 소품·네일·간식
     id: "v-jua",
-    name: "둥근 귀염",
+    name: "동글동글",
     builtin: true,
-    hook: { font: "jua", weight: 400, size: HOOK_SIZE, color: "#ffffff", accent: "#FF8FB8", mode: "outline", bg: "#3a1e2b", y: 0.178 },
-    sub: { font: "jua", weight: 400, size: 54, color: "#ffffff", mode: "outline", bg: "#3a1e2b", y: 0.74 },
-    cta: { font: "jua", weight: 400, size: 58, color: "#FF8FB8", mode: "outline", bg: "#3a1e2b", y: 0.74 },
-    wm: { ...WM, font: "jua", size: 32 },
+    hook: { font: "Cafe24SsurroundAir", weight: 400, size: HOOK_SIZE, color: "#ffffff", accent: "#FFE9A8", mode: "shadow", bg: "#000000", y: 0.178, soft: 0.95 },
+    sub: { font: "jua", weight: 400, size: 56, color: "#ffffff", mode: "shadow", bg: "#000000", y: 0.74, soft: 0.95 },
+    cta: { font: "jua", weight: 400, size: 60, color: "#FFE9A8", mode: "shadow", bg: "#000000", y: 0.74, soft: 0.95 },
+    wm: WM,
   },
   {
-    id: "v-news",
-    name: "뉴스 자막",
-    builtin: true,
-    hook: { font: "pretendard", weight: 900, size: HOOK_SIZE, color: "#ffffff", accent: "#ffffff", mode: "box", bg: "#E0262B", y: 0.178 },
-    sub: { font: "pretendard", weight: 700, size: 46, color: "#ffffff", mode: "box", bg: "rgba(10,20,40,0.82)", y: 0.74 },
-    cta: { font: "pretendard", weight: 800, size: 50, color: "#ffffff", mode: "box", bg: "#E0262B", y: 0.74 },
-    wm: { ...WM, x: "left", opacity: 0.7 },
-  },
-  {
+    // 단정한 명조 + 은은한 그림자
     id: "v-shadow",
-    name: "미니멀 그림자",
+    name: "감성 명조",
     builtin: true,
-    hook: { font: "pretendard", weight: 700, size: HOOK_SIZE, color: "#ffffff", accent: "#ffffff", mode: "shadow", bg: "#000000", y: 0.178 },
-    sub: { font: "pretendard", weight: 600, size: 44, color: "#ffffff", mode: "shadow", bg: "#000000", y: 0.74 },
-    cta: { font: "pretendard", weight: 800, size: 48, color: "#ffffff", mode: "shadow", bg: "#000000", y: 0.74 },
-    wm: { ...WM, size: 26, opacity: 0.5 },
-  },
-  {
-    id: "v-dohyeon",
-    name: "굵은 간판",
-    builtin: true,
-    hook: { font: "dohyeon", weight: 400, size: HOOK_SIZE, color: "#ffffff", accent: "#D6FF3A", mode: "outline", bg: "#000000", y: 0.178 },
-    sub: { font: "dohyeon", weight: 400, size: 52, color: "#ffffff", mode: "outline", bg: "#000000", y: 0.74 },
-    cta: { font: "dohyeon", weight: 400, size: 56, color: "#D6FF3A", mode: "outline", bg: "#000000", y: 0.74 },
-    wm: { ...WM, font: "dohyeon" },
+    hook: { font: "MaruBuri", weight: 700, size: HOOK_SIZE, color: "#ffffff", accent: "#ffffff", mode: "shadow", bg: "#000000", y: 0.178, soft: 0.9 },
+    sub: { font: "RIDIBatang", weight: 400, size: 48, color: "#ffffff", mode: "shadow", bg: "#000000", y: 0.74, soft: 0.9 },
+    cta: { font: "RIDIBatang", weight: 400, size: 52, color: "#ffffff", mode: "shadow", bg: "#000000", y: 0.74, soft: 0.9 },
+    wm: { ...WM, font: "MaruBuri", size: 28, opacity: 0.55 },
   },
   {
     // 집콕(@zip.kok_) 쇼핑숏폼에서 검증한 스타일 (캡컷 레퍼런스 0922_2): 본문 KCC간판체 흰 글씨 + 검정 테두리, [광고]·워터마크는 배민 연성체.
@@ -148,8 +169,8 @@ export const VIDEO_TEMPLATES: VideoTemplate[] = [
     id: "v-zipkok",
     name: "쇼핑 후기 스타일",
     builtin: true,
-    hook: { font: "KCCGanpan", weight: 400, size: HOOK_SIZE, color: "#ffffff", accent: "#ffffff", mode: "outline", bg: "#000000", y: 0.178, stroke: 0.14 },
-    sub: { font: "KCCGanpan", weight: 400, size: 58, color: "#ffffff", mode: "outline", bg: "#000000", y: 0.74, stroke: 0.14 },
+    hook: { font: "esamanru", weight: 700, size: HOOK_SIZE, color: "#ffffff", accent: "#ffffff", mode: "outline", bg: "#000000", y: 0.178, stroke: 0.14 },
+    sub: { font: "KCCGanpan", weight: 400, size: 56, color: "#ffffff", mode: "outline", bg: "#000000", y: 0.74, stroke: 0.14 },
     cta: { font: "KCCGanpan", weight: 400, size: 60, color: "#ffffff", mode: "outline", bg: "#000000", y: 0.74, stroke: 0.14 },
     wm: { ...WM, font: "BMYEONSUNG", size: 32, opacity: 0.75 },
     adFont: "BMYEONSUNG",
@@ -303,6 +324,11 @@ function fitHook(ctx: CanvasRenderingContext2D, text: string | string[], s: Text
   return size === s.size ? s : { ...s, size };
 }
 
+/** 기울인 글씨 — 줄 가운데를 기준으로 기울여 가운데 정렬이 그대로 유지된다 */
+function slantAt(ctx: CanvasRenderingContext2D, s: TextStyle, cy: number) {
+  if (s.slant) ctx.transform(1, 0, -s.slant, 1, s.slant * cy, 0);
+}
+
 /**
  * 글 덩어리 그리기. anchor = "top"(y가 위쪽) | "bottom"(y가 아래쪽). 같은 스타일이면 줄 수만 같으면 크기·자리가 늘 같다.
  */
@@ -331,19 +357,22 @@ export function drawStyledText(ctx: CanvasRenderingContext2D, text: string | str
       ctx.fillText(l, TEXT_CX, cy);
     } else if (s.mode === "outline") {
       ctx.save();
-      ctx.shadowColor = "rgba(0,0,0,0.5)";
-      ctx.shadowBlur = Math.round(s.size * 0.22);
-      ctx.shadowOffsetY = 3;
+      slantAt(ctx, s, cy);
+      ctx.shadowColor = s.soft ? `rgba(0,0,0,${s.soft})` : "rgba(0,0,0,0.5)";
+      ctx.shadowBlur = Math.round(s.size * (s.soft ? 0.36 : 0.22));
+      ctx.shadowOffsetY = s.soft ? Math.round(s.size * 0.05) : 3;
       ctx.lineWidth = Math.max(6, Math.round(s.size * (s.stroke ?? 0.19)));
       ctx.strokeStyle = s.bg;
       ctx.strokeText(l, TEXT_CX, cy);
-      ctx.restore();
+      ctx.shadowColor = "transparent";
       ctx.fillStyle = color;
       ctx.fillText(l, TEXT_CX, cy);
+      ctx.restore();
     } else {
       ctx.save();
-      ctx.shadowColor = "rgba(0,0,0,0.85)";
-      ctx.shadowBlur = Math.round(s.size * 0.35);
+      slantAt(ctx, s, cy);
+      ctx.shadowColor = `rgba(0,0,0,${s.soft ?? 0.85})`;
+      ctx.shadowBlur = Math.round(s.size * (s.soft ? 0.26 : 0.35));
       ctx.shadowOffsetY = Math.round(s.size * 0.06);
       ctx.fillStyle = color;
       ctx.fillText(l, TEXT_CX, cy);
