@@ -1,12 +1,14 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import "./design-v2.css";
+import "./motion.css";
 import { DESIGN } from "@/lib/design";
 import { jua, logoFont, pretendard, pretendardUi } from "@/lib/fonts";
 import Brand from "@/components/Brand";
 import ThemeToggle from "@/components/ThemeToggle";
 import SiteNav from "@/components/SiteNav";
 import AccountButton from "@/components/AccountButton";
+import ClickFx from "@/components/ClickFx";
 import DonBot from "@/components/bot/DonBot";
 import { isMockMode } from "@/lib/openai";
 import { AUTH_ENABLED } from "@/lib/supabase/env";
@@ -48,6 +50,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           </div>
         </header>
         {children}
+        {DESIGN === "v2" && <ClickFx />}
         <DonBot demo={!AUTH_ENABLED && isMockMode()} />
       </body>
     </html>
