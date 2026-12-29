@@ -6,6 +6,8 @@ import { TEXT_MODEL, friendlyError, isMockMode, isQuotaError, openai, withApiKey
 import { AUTH_ENABLED } from "@/lib/supabase/env";
 import { currentUser } from "@/lib/supabase/server";
 import { requestApiKey } from "@/lib/user-key";
+import { OWN_VOICES } from "@/lib/video/shared";
+import { BUILTIN_PERSONAS } from "@/lib/video/persona";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -24,6 +26,8 @@ const SYSTEM = [
   "주소는 글에 쓰지 말고 links 로만 고르세요.",
   `<갈 수 있는 화면>\n${PAGE_IDS.map((id) => `${id}: ${PAGES[id].label}`).join("\n")}\n</갈 수 있는 화면>`,
   `<안내>\n${FAQS.map((f) => `Q. ${f.q}\nA. ${f.a}\n화면: ${f.links.join(", ")}`).join("\n\n")}\n</안내>`,
+  `<고를 수 있는 목소리>\n${OWN_VOICES.map((v) => v.label).join("\n")}\n</고를 수 있는 목소리>`,
+  `<기본 페르소나>\n${BUILTIN_PERSONAS.map((p) => `${p.name}: ${p.desc}`).join("\n")}\n</기본 페르소나>`,
 ].join("\n\n");
 
 /** 키가 없거나 AI 가 막혔을 때 — 미리 써 둔 답으로 */
