@@ -117,3 +117,15 @@ a.strip-card:focus-visible { outline: 3px solid var(--primary); outline-offset: 
 }
 /* 폰은 칸이 좁아서 정해 둔 줄바꿈 대신 자연스럽게 흐르게 */
 @media (max-width: 980px) { [data-design="v2"] .hero-br { display: none; } }
+
+/* 화면 전체 다듬기 (PC·폰 공통) */
+[data-design="v2"] .notice:not([class*="notice-"], .gate) { background: var(--bg-soft); border: 1px solid var(--line); border-radius: 14px; padding: 13px 16px; }
+[data-design="v2"] :is(.notice, .lead) a:not(.btn) { color: var(--primary); font-weight: 700; }
+[data-design="v2"] .notice .btn { margin-left: 6px; }
+[data-design="v2"] .vp-item small { font-size: 0.8rem; line-height: 1.45; }
+[data-design="v2"] .bio-move button { height: 28px; font-size: 0.78rem; }
+[data-design="v2"] .bio-kind, [data-design="v2"] .bio-badge { font-size: 0.76rem; }
+[data-design="v2"] .vt-presets { grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); }
+[data-design="v2"] .vt-preset { white-space: nowrap; letter-spacing: -0.03em; }
+[data-design="v2"] .vd-more :is(input:not([type="checkbox"], [type="radio"], [type="range"]), select) { font-family: inherit; font-size: 1rem; }
+@media (min-width: 1100px) { [data-design="v2"] .hot-cats { gap: 5px; } [data-design="v2"] .hot-cat { padding-inline: 9px; font-size: 0.84rem; letter-spacing: -0.03em; } }

@@ -42,4 +42,3 @@
   [data-design="v2"] .vp-item small { font-size: 0.8rem; line-height: 1.45; }
   [data-design="v2"] .hero-lead { text-wrap: pretty; word-break: keep-all; }
 }
-[data-design="v2"] .notice a:not(.btn) { color: var(--primary); font-weight: 700; }
