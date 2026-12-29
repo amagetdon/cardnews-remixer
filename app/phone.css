@@ -19,11 +19,9 @@
   [data-design="v2"] .btn { word-break: keep-all; }
 
   /* 옆으로 밀어 보는 줄: 카테고리, 영상 템플릿 */
-  [data-design="v2"] :is(.hot-cats, .vt-presets) { flex-wrap: nowrap; overflow-x: auto; margin-inline: -16px; padding: 4px 16px 8px; scrollbar-width: none; scroll-padding-inline: 16px; scroll-snap-type: x proximity; }
-  [data-design="v2"] :is(.hot-cats, .vt-presets)::-webkit-scrollbar { display: none; }
-  [data-design="v2"] :is(.hot-cats, .vt-presets) > * { flex: none; scroll-snap-align: start; }
-  [data-design="v2"] .vt-presets { display: flex; margin-bottom: 14px; }
-  [data-design="v2"] .vt-preset { width: 104px; }
+  [data-design="v2"] .hot-cats { flex-wrap: nowrap; overflow-x: auto; margin-inline: -16px; padding: 4px 16px 8px; scrollbar-width: none; scroll-padding-inline: 16px; scroll-snap-type: x proximity; }
+  [data-design="v2"] .hot-cats::-webkit-scrollbar { display: none; }
+  [data-design="v2"] .hot-cats > * { flex: none; scroll-snap-align: start; }
 
   /* 목소리·페르소나 줄: 바꾸기는 오른쪽 끝에 */
   [data-design="v2"] .vv-now { flex-wrap: nowrap; }

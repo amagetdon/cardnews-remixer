@@ -229,6 +229,21 @@ export function saveActiveVideoTemplate(id: string) {
     localStorage.setItem(ACTIVE, id);
   } catch {}
 }
+const FAV = "video.templates.fav";
+/** 즐겨찾기한 영상 템플릿 id */
+export function loadVideoFavs(): Set<string> {
+  try {
+    const l = JSON.parse(localStorage.getItem(FAV) || "[]");
+    return new Set(Array.isArray(l) ? l.map(String) : []);
+  } catch {
+    return new Set();
+  }
+}
+export function saveVideoFavs(s: Set<string>) {
+  try {
+    localStorage.setItem(FAV, JSON.stringify([...s]));
+  } catch {}
+}
 export function loadWatermark(): { text: string; logo: string } {
   try {
     return { text: localStorage.getItem(WM_TEXT) ?? "", logo: localStorage.getItem(WM_LOGO) ?? "" };
