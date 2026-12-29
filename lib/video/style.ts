@@ -1,5 +1,6 @@
 import { fontStack } from "@/lib/webfonts";
 import { layoutLines, type Measure } from "./oneline";
+import { videoChanged } from "../video-sync";
 
 /**
  * 영상(릴스) 디자인 템플릿 — 상단 카피·자막·댓글 안내·워터마크의 모양과 자리.
@@ -197,6 +198,7 @@ export function loadAd(): AdStyle {
 export function saveAd(a: AdStyle) {
   try {
     localStorage.setItem(AD_KEY, JSON.stringify(a));
+    videoChanged();
   } catch {}
 }
 
@@ -211,6 +213,7 @@ export function loadUserVideoTemplates(): VideoTemplate[] {
 export function saveUserVideoTemplates(list: VideoTemplate[]) {
   try {
     localStorage.setItem(KEY, JSON.stringify(list.filter((t) => !t.builtin).map((t) => ({ ...t, hookV: 2 }))));
+    videoChanged();
   } catch {}
 }
 export function allVideoTemplates(): VideoTemplate[] {
@@ -227,6 +230,7 @@ export function loadActiveVideoTemplate(): VideoTemplate {
 export function saveActiveVideoTemplate(id: string) {
   try {
     localStorage.setItem(ACTIVE, id);
+    videoChanged();
   } catch {}
 }
 const FAV = "video.templates.fav";
@@ -242,6 +246,7 @@ export function loadVideoFavs(): Set<string> {
 export function saveVideoFavs(s: Set<string>) {
   try {
     localStorage.setItem(FAV, JSON.stringify([...s]));
+    videoChanged();
   } catch {}
 }
 export function loadWatermark(): { text: string; logo: string } {
@@ -255,6 +260,7 @@ export function saveWatermark(w: { text?: string; logo?: string }) {
   try {
     if (w.text !== undefined) localStorage.setItem(WM_TEXT, w.text);
     if (w.logo !== undefined) (w.logo ? localStorage.setItem(WM_LOGO, w.logo) : localStorage.removeItem(WM_LOGO));
+    videoChanged();
   } catch {}
 }
 /** 워터마크 글이 비어 있으면 내 페이지 아이디(@handle)로 채운다 (한 번만) */
