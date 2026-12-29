@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import "./design-v2.css";
 import "./motion.css";
+import "./phone.css";
 import { DESIGN } from "@/lib/design";
 import { jua, logoFont, pretendard, pretendardUi } from "@/lib/fonts";
 import Brand from "@/components/Brand";

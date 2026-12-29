@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { HotData } from "@/lib/hot";
 import type { ReelsData } from "@/lib/reels";
+import { useLoopStrip } from "./useLoopStrip";
 
 type Item = { code: string; comments: number; cap: string };
 const fmt = (n: number) => (n >= 10000 ? `${(n / 10000).toFixed(1)}만` : n.toLocaleString("ko-KR"));
@@ -34,6 +35,10 @@ export default function HotStrip({ kind }: { kind: "photo" | "video" }) {
     };
   }, [kind]);
 
+  const view = useRef<HTMLDivElement>(null);
+  useLoopStrip(view, !!items?.length);
+  const step = (dir: 1 | -1) => view.current?.parentElement?.dispatchEvent(new CustomEvent("strip-step", { detail: dir }));
+
   if (items && !items.length) return null;
   return (
     <section className="strip">
@@ -41,9 +46,12 @@ export default function HotStrip({ kind }: { kind: "photo" | "video" }) {
         <h2>요즘 댓글 많은 {kind === "video" ? "영상" : "사진"}</h2>
         <Link href={kind === "video" ? "/video/hot" : "/hot"}>전체 보기</Link>
       </div>
-      {/* 오른쪽에서 왼쪽으로 계속 흐른다. 이어 보이게 같은 줄을 두 번 놓는다 (둘째 줄은 화면 읽기·탭 이동에서 뺌) */}
-      <div className="strip-view">
-      <div className={`strip-row${items ? " run" : ""}`} style={{ animationDuration: `${(items?.length ?? SHOW) * 5}s` }}>
+      {/* 오른쪽에서 왼쪽으로 계속 흐르고, 밀거나 끌거나 화살표로 넘길 수 있다. 이어 보이게 같은 줄을 두 번 놓는다 (둘째 줄은 화면 읽기·탭 이동에서 뺌) */}
+      <div className="strip-wrap">
+      {items && <button type="button" className="strip-arrow prev" aria-label="이전 게시물 보기" onClick={() => step(-1)}>‹</button>}
+      {items && <button type="button" className="strip-arrow next" aria-label="다음 게시물 보기" onClick={() => step(1)}>›</button>}
+      <div className="strip-view" ref={view}>
+      <div className="strip-row">
         {(items ? [...items, ...items] : Array.from({ length: SHOW }, () => null)).map((x, i) =>
           x ? (
             <a key={i} aria-hidden={i >= items!.length || undefined} tabIndex={i >= items!.length ? -1 : undefined} className={`strip-card${i >= items!.length ? " strip-copy" : ""}`} href={kind === "video" ? `/video?reel=${x.code}` : `/?url=${encodeURIComponent(`https://www.instagram.com/p/${x.code}/`)}`}>
@@ -56,6 +64,7 @@ export default function HotStrip({ kind }: { kind: "photo" | "video" }) {
             <div key={i} className="strip-card strip-wait" />
           ),
         )}
+      </div>
       </div>
       </div>
     </section>

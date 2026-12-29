@@ -187,7 +187,7 @@ export default function AutoDmApp() {
                   {a.lastError && <div className="notice notice-error adm-item-err">{t("최근 발송 실패:", "Last send failed:")} {a.lastError}</div>}
                   <div className="row">
                     <button type="button" className="btn btn-secondary" onClick={() => setEditing(a)}>{t("수정", "Edit")}</button>
-                    <button type="button" className="btn btn-secondary" onClick={() => { setToast(null); setEditing({ copy: a }); window.scrollTo({ top: 0 }); }}>{t("복사해서 새로 만들기", "Duplicate")}</button>
+                    <button type="button" className="btn btn-secondary adm-copy" onClick={() => { setToast(null); setEditing({ copy: a }); window.scrollTo({ top: 0 }); }}>{t("복사해서 새로 만들기", "Duplicate")}</button>
                     {askDelete === a.id ? (
                       <>
                         <button type="button" className="btn btn-secondary" onClick={() => setAskDelete(null)}>{t("취소", "Cancel")}</button>

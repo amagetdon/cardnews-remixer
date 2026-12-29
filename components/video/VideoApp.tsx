@@ -946,7 +946,7 @@ export default function VideoApp() {
         "🔊 "
       )}
       <span>AI 목소리: <b>{opt.narration ? voiceLabel(opt.voice) : "꺼짐"}</b></span>
-      <Link href="/video/voices">목소리 바꾸기 →</Link>
+      <Link href="/video/voices"><span className="vv-what">목소리 </span>바꾸기 →</Link>
     </p>
     <PersonaPick />
     <details className="vd-more">
@@ -1476,7 +1476,7 @@ function PersonaPick() {
         <span>
           대본 페르소나: <b>{now ? now.name : "AI가 알아서 고르기"}</b>
         </span>
-        <button type="button" className="link-btn" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "접기" : "페르소나 바꾸기 →"}</button>
+        <button type="button" className="link-btn" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "접기" : <><span className="vv-what">페르소나 </span>바꾸기 →</>}</button>
       </p>
       {open && (
         <div className="vp-picker">
