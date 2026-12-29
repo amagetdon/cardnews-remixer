@@ -13,11 +13,11 @@
 
 @media (prefers-reduced-motion: no-preference) {
   /* ── 누르기: 들어갈 땐 빠르게, 나올 땐 튕기며 ── */
-  [data-design="v2"] :is(.btn, .mode-btn, .account-btn, .theme-toggle, .hot-cat, .fav-btn, .fav-filter, .swatch, .layout-pick, .link-btn, .fp-current, .bio-image-box, .bio-move button, .vt-preset, .vp-item, .vp-card, .vv-card, .hot-card, .strip-card, .adm-switch, .bot-fab, .bot-links > *, .bot-chips > *, .bot-box button) {
+  [data-design="v2"] :is(.btn, .mode-btn, .account-btn, .theme-toggle, .hot-cat, .fav-btn, .fav-filter, .swatch, .layout-pick, .link-btn, .fp-current, .bio-image-box, .bio-move button, .vp-item, .vp-card, .vv-card, .hot-card, .strip-card, .adm-switch, .bot-fab, .bot-links > *, .bot-chips > *, .bot-box button) {
     transition: translate 0.45s var(--spring), scale 0.45s var(--spring), rotate 0.45s var(--spring), transform 0.45s var(--spring), box-shadow 0.3s var(--glide), background-color 0.2s, border-color 0.2s, color 0.2s, opacity 0.2s, background-position 0.8s ease-in-out;
   }
   [data-design="v2"] :is(.btn, .mode-btn, .account-btn, .theme-toggle, .hot-cat, .fav-btn, .fav-filter, .swatch, .layout-pick, .fp-current, .bio-image-box, .bio-move button, .adm-switch, .bot-fab, .bot-links > *, .bot-chips > *, .bot-box button):active:not(:disabled) { scale: 0.94; transition-duration: 0.08s; }
-  [data-design="v2"] :is(.btn-huge, .btn-block, .vt-preset, .vp-item, .vp-card, .hot-card, .strip-card):active:not(:disabled, :has(:is(a, button):active)) { scale: 0.975; transition-duration: 0.08s; }
+  [data-design="v2"] :is(.btn-huge, .btn-block, .vp-item, .vp-card, .hot-card, .strip-card):active:not(:disabled, :has(:is(a, button):active)) { scale: 0.975; transition-duration: 0.08s; }
   [data-design="v2"] .btn:active:not(:disabled) { transform: none; }
   [data-design="v2"] :is(.seg, .vv-tabs) button { transition: background-color 0.25s, color 0.2s, box-shadow 0.25s, scale 0.45s var(--spring); }
   [data-design="v2"] :is(.seg, .vv-tabs) button:active { scale: 0.95; transition-duration: 0.08s; }
@@ -49,7 +49,7 @@
     [data-design="v2"] a.strip-card:hover { transform: translateY(-6px) scale(1.02); box-shadow: 0 18px 36px rgba(15, 40, 110, 0.24); }
     [data-design="v2"] :is(.hot-thumb, .strip-card, .vv-face) img { transition: transform 0.8s var(--glide); }
     [data-design="v2"] :is(.hot-card:hover .hot-thumb, .strip-card:hover, .vv-card:hover .vv-face) img { transform: scale(1.07); }
-    [data-design="v2"] :is(.vp-item, .vt-preset):hover { translate: 4px 0; border-color: rgba(var(--glow), 0.6); box-shadow: 0 8px 20px rgba(15, 40, 110, 0.12); }
+    [data-design="v2"] :is(.vp-item):hover { translate: 4px 0; border-color: rgba(var(--glow), 0.6); box-shadow: 0 8px 20px rgba(15, 40, 110, 0.12); }
 
     /* 로고 붓은 한 번 쓱, 어둡게 단추의 달은 빙글 */
     [data-design="v2"] .brand:hover .brand-brush { animation: fx-brush 0.7s var(--glide); }

@@ -65,22 +65,36 @@
 .vd-line-timed input[type="number"] { padding: 8px 6px; text-align: center; }
 
 /* 영상 디자인 템플릿 */
-.vt-wrap { display: grid; grid-template-columns: minmax(260px, 360px) 1fr; gap: 24px; align-items: start; }
-.vt-preview { position: sticky; top: 16px; display: grid; gap: 10px; }
-.vt-preview canvas { width: 100%; aspect-ratio: 9 / 16; border-radius: 16px; background: #222; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18); }
-.vt-presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; margin-bottom: 18px; }
-.vt-preset { display: grid; gap: 6px; padding: 6px; border: 2px solid rgba(127,127,127,0.25); border-radius: 12px; background: transparent; cursor: pointer; font-size: 0.82rem; text-align: center; color: inherit; }
-.vt-preset canvas { width: 100%; aspect-ratio: 9 / 16; border-radius: 8px; background: #333; }
-.vt-preset.on { border-color: var(--accent, #2b6fff); }
+/* 템플릿 목록 — 사진 템플릿 카드(tpl-*)와 같은 모양, 미리보기만 세로 영상 */
+@media (min-width: 760px) { .vt-grid { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); } }
+.vt-name { margin: 0; min-width: 0; overflow-wrap: anywhere; word-break: keep-all; }
+.vt-shots canvas { display: block; width: 100%; height: auto; aspect-ratio: 9 / 16; border-radius: 14px; background: #333; box-shadow: var(--shadow); }
+/* 만들기·고치기 — 왼쪽 미리보기, 오른쪽 고치기 */
+.vt-edit { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 24px; align-items: start; }
+.vt-preview { position: sticky; top: calc(var(--header-h, 110px) + 16px); display: grid; gap: 10px; }
+.vt-preview canvas { display: block; width: 100%; height: auto; aspect-ratio: 9 / 16; border-radius: 16px; background: #222; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18); }
+.vt-panel { display: grid; gap: 16px; margin: 0; min-width: 0; }
+.vt-panel > * { min-width: 0; }
+.vt-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 14px; background: color-mix(in srgb, var(--primary) 8%, var(--surface)); }
+.vt-steps button { min-height: 44px; padding: 6px 4px; border: 0; border-radius: 11px; background: transparent; color: var(--muted); font: inherit; font-size: 0.92rem; font-weight: 700; word-break: keep-all; cursor: pointer; }
+.vt-steps button.on { background: var(--primary); color: #fff; }
+.vt-note { margin: 0; font-size: 0.88rem; font-weight: 700; color: var(--muted); }
+.vt-save { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; }
 .vt-section { border: 1px solid var(--line, #e5e5e5); border-radius: 14px; padding: 14px; margin-bottom: 12px; display: grid; gap: 10px; }
 .vt-section h3 { margin: 0; font-size: 1rem; }
 .vt-row { display: grid; grid-template-columns: 92px 1fr; gap: 10px; align-items: center; font-size: 0.9rem; }
 .vt-row input[type="range"] { width: 100%; }
+.vt-row > * { min-width: 0; }
+.vt-row input[type="file"] { max-width: 100%; min-width: 0; }
 .vt-row input[type="color"] { width: 48px; height: 32px; padding: 0; border: none; background: none; }
 .vt-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
 @media (max-width: 760px) {
-  .vt-wrap { grid-template-columns: 1fr; }
-  .vt-preview { position: static; max-width: 300px; margin: 0 auto; }
+  .vt-edit { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  /* 폰: 고치는 동안에도 보이게 작은 미리보기를 위에 붙여 둔다 */
+  .vt-preview { z-index: 5; top: calc(var(--header-h, 110px) + 4px); grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 16px; padding: 8px 14px 8px 8px; border-radius: 16px; background: var(--surface); box-shadow: var(--shadow); }
+  .vt-preview canvas { width: 124px; border-radius: 10px; }
+  .vt-steps button { padding: 6px 0; font-size: 0.84rem; letter-spacing: -0.04em; }
+  .vt-row { grid-template-columns: 84px minmax(0, 1fr); }
 }
 .vd-line-warn { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: -2px 0 8px; font-size: 0.85rem; color: #e5484d; }
 .vd-line-timed input[aria-invalid="true"] { border-color: #e5484d; }

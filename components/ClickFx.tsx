@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 
-const TARGETS = ".btn, .mode-btn, .account-btn, .theme-toggle, .hot-cat, .fav-btn, .fav-filter, .swatch, .layout-pick, .vp-item, .vp-card, .vt-preset, .adm-switch, .bot-fab, .bot-links > *, .bot-chips > *, .bot-box form button, .seg button, .vv-tabs button";
+const TARGETS = ".btn, .mode-btn, .account-btn, .theme-toggle, .hot-cat, .fav-btn, .fav-filter, .swatch, .layout-pick, .vp-item, .vp-card, .vt-steps button, .adm-switch, .bot-fab, .bot-links > *, .bot-chips > *, .bot-box form button, .seg button, .vv-tabs button";
 
 /** 누르고 떼는 순간 파란 물결이 한 번 퍼진다 (모양은 app/motion.css 와 짝). 화면 요소는 건드리지 않고 애니메이션만 얹는다 */
 export default function ClickFx() {

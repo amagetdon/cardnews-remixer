@@ -28,6 +28,7 @@ import {
 import type { Slide } from "@/lib/types";
 import { KIND_LABEL, getLayout, layoutFonts, layoutsOf, type Fields, type LayoutKind } from "@/lib/magazine";
 import { DATA_EVENT } from "@/lib/cloud-sync";
+import Heart from "@/components/Heart";
 import { DEFAULT_COMBO, favFirst, loadFavorites, samplePage, saveFavorites, type Combo, type PageSpec } from "@/lib/page-templates";
 
 const ACCENTS = ["#e5481c", "#2b6fff", "#0b4a8f", "#2fb79a", "#f2b705", "#d6336c", "#141414"];
@@ -45,24 +46,6 @@ const lookOf = (t: Template, accent?: string) => ({ accent: accent ?? t.combo?.a
 function specSample(spec: PageSpec, look: { accent: string; handle: string }): Slide {
   const sl = samplePage(spec, look);
   return { ...sl, blocks: sl.blocks.map((b) => ({ ...b, id: b.slot ?? b.id })) };
-}
-
-/** 왼쪽 위 하트 (즐겨찾기) */
-function Heart({ on, onClick }: { on: boolean; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      className={`fav-btn${on ? " on" : ""}`}
-      onClick={(e) => { e.stopPropagation(); onClick(); }}
-      aria-pressed={on}
-      aria-label={on ? "즐겨찾기 빼기" : "즐겨찾기"}
-      title={on ? "즐겨찾기 빼기" : "즐겨찾기"}
-    >
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M12 21s-7.5-4.6-9.6-9.2C1 8.7 3 5 6.6 5c2.1 0 3.6 1.2 5.4 3.1C13.8 6.2 15.3 5 17.4 5 21 5 23 8.7 21.6 11.8 19.5 16.4 12 21 12 21Z" />
-      </svg>
-    </button>
-  );
 }
 
 type Side = "cover" | "body";
