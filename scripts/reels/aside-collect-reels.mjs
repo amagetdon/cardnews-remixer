@@ -11,8 +11,8 @@
 //
 // 계정 목록: scripts/accounts.json — 사진·영상이 같이 쓰는 하나의 목록 (GitHub main 기준, 고치면 다음 실행부터 반영)
 // 인스타 직접(instagram) 모드: 바로 앞에 도는 사진 수집기(scripts/hot/aside-collect.mjs)가 계정을 한 번 훑으며
-//   본 릴스를 BASE/reels-seen.json 에 넘겨 준다 → 그걸 합친다 (계정을 두 번 훑지 않음).
-//   넘겨받은 게 없거나 오래됐으면(6시간) 예전처럼 릴스 탭을 직접 훑는다.
+//   본 릴스를 BASE/reels-seen.json 에 넘겨 준다 → 먼저 합치고,
+//   이어서 모든 계정의 릴스 탭을 직접 훑어 조회수·댓글·영상 주소를 채운다 (격자에는 조회수가 안 나옴).
 // 카테고리: 사진 쪽과 같은 카테고리·규칙 (classify.mjs — 캡션 + 썸네일 속 글자·장면, 이 맥 안에서만, AI 키 없음)
 // AI 를 쓰지 않는 스크립트 조종(aside repl)이라 Aside 크레딧이 들지 않는다.
 //
@@ -34,7 +34,7 @@ const OUT = path.join(BASE, "reels-data");
 const ASIDE = process.env.ASIDE_BIN || path.join(HOME, ".local/bin/aside");
 const REPO = process.env.HOT_DATA_REPO || "amagetdon/cardnews-remixer";
 const BRANCH = "reels-data";
-const PER_ACCOUNT = Number(process.env.REELS_PER_ACCOUNT || 24); // 계정당 최근 릴스 몇 개
+const PER_ACCOUNT = Number(process.env.REELS_PER_ACCOUNT || 36); // 계정당 최근 릴스 몇 개
 const BATCH = 4; // 한 번의 Aside 실행에서 볼 계정 수 (1회 150초 제한)
 const KEEP_DAYS = 60; // 이보다 오래된 릴스는 목록에서 뺀다
 const PUSH = !process.argv.includes("--no-push");
@@ -66,6 +66,7 @@ const bucket = [];
 await openTab("about:blank");
 page.on("response", async (res) => {
   try {
+    if (res.status() === 429 && res.url().includes("instagram.com/")) out.__limited = true;
     if (!res.url().includes("/graphql")) return;
     const t = await res.text();
     if (t.includes("clips_connection")) bucket.push({ who: cur, t });
@@ -109,18 +110,27 @@ for (const u of ${JSON.stringify(accounts)}) {
     }
     out[u] = { gone, items: [...seen.values()].slice(0, ${PER_ACCOUNT}), ms: Date.now() - t0 };
   } catch (e) { out[u] = { error: String(e).slice(0, 120), items: [] }; }
+  if (out.__limited) break; // 429 = 너무 자주 열었다 → 더 열지 않는다
   await sleep(4000 + Math.random() * 5000); // 계정 사이 쉬기 (너무 빠르면 인스타가 사람 확인을 요구함)
 }
 __out = out;
 `);
 }
 
+/** 게시물 코드에 든 올린 시각 (초) — 사진 수집기의 dateFromCode 와 같은 인스타 ID 규칙 */
+export function takenAtOf(code) {
+  const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  let n = 0n;
+  for (const ch of code.slice(0, 11)) n = n * 64n + BigInt(A.indexOf(ch));
+  return Math.floor((Number(n >> 23n) + 1314220021721) / 1000);
+}
+
 const REELS_SEEN = path.join(BASE, "reels-seen.json");
-/** 사진 수집기가 6시간 안에 넘겨 준 릴스 목록이 있나 */
+/** 사진 수집기가 20시간 안에 넘겨 준 릴스 목록이 있나 */
 function seenFresh() {
   try {
     const s = JSON.parse(fs.readFileSync(REELS_SEEN, "utf8"));
-    return Date.now() - s.at < 6 * 3600_000 && Array.isArray(s.reels);
+    return Date.now() - s.at < 20 * 3600_000 && Array.isArray(s.reels);
   } catch {
     return false;
   }
@@ -352,12 +362,21 @@ async function main() {
   const followers = {};
   let got = 0;
   let blocked = false;
+  const lastAt = {}; // 계정마다 릴스 탭을 마지막으로 받은 때
+  const captions = new Map(); // 사진 수집기가 계정을 훑으며 읽은 릴스 캡션
   const put = (it) => {
     if (!it.code || !/^[A-Za-z0-9_-]{5,40}$/.test(it.code)) return;
     const old = reels[it.code];
+    // 릴스 탭은 캡션·올린 시각을 안 준다 → 있던 값, 없으면 사진 수집기가 본 캡션·게시물 코드에 든 시각으로 채운다
+    it = {
+      ...it,
+      caption: it.caption || old?.caption || captions.get(it.code) || "",
+      takenAt: it.takenAt || old?.takenAt || takenAtOf(it.code),
+      duration: it.duration ?? old?.duration ?? null,
+    };
     const hist = old?.hist || [];
     if (it.views != null) hist.push([Date.now(), it.views]);
-    reels[it.code] = { ...old, ...it, videoUrl: it.videoUrl || old?.videoUrl || "", hist: hist.slice(-14), firstSeen: old?.firstSeen || Date.now() };
+    reels[it.code] = { ...old, ...it, likes: it.likes ?? old?.likes ?? null, videoUrl: it.videoUrl || old?.videoUrl || "", hist: hist.slice(-14), firstSeen: old?.firstSeen || Date.now() };
     got++;
   };
 
@@ -365,18 +384,26 @@ async function main() {
     const items = await fetchTimeto();
     log(`  타임투 순위판 ${items.length}개 받음`);
     for (const it of items) put(fromTimeto(it));
-  } else if (seenFresh()) {
-    // 사진 수집기가 계정을 훑으며 넘겨 준 릴스 (한 번만 훑기)
-    const seen = JSON.parse(fs.readFileSync(REELS_SEEN, "utf8"));
-    for (const [a, f] of Object.entries(seen.followers || {})) if (f != null) followers[a] = f;
-    for (const it of seen.reels) {
-      const old = reels[it.code];
-      put({ ...it, views: it.views ?? old?.views ?? null, takenAt: it.takenAt || old?.takenAt || 0, caption: it.caption || old?.caption || "", duration: old?.duration ?? null });
-    }
-    log(`  사진 수집기가 넘겨 준 릴스 ${seen.reels.length}개 합침`);
   } else {
-    for (let i = 0; i < accounts.length && !blocked; i += BATCH) {
-      const part = accounts.slice(i, i + BATCH);
+    // ① 사진 수집기가 계정을 훑으며 넘겨 준 릴스
+    if (seenFresh()) {
+      const seen = JSON.parse(fs.readFileSync(REELS_SEEN, "utf8"));
+      for (const [a, f] of Object.entries(seen.followers || {})) if (f != null) followers[a] = f;
+      for (const it of seen.reels) {
+        if (it.caption) captions.set(it.code, String(it.caption).slice(0, 600));
+        const old = reels[it.code];
+        if (!old) continue; // 새 릴스는 ②에서 계정마다 최근 것만 받는다 (여기 것까지 다 넣으면 썸네일이 수백 MB 로 불어남)
+        put({ ...it, views: it.views ?? old?.views ?? null, takenAt: it.takenAt || old?.takenAt || 0, caption: it.caption || old?.caption || "", duration: old?.duration ?? null });
+      }
+      log(`  사진 수집기가 넘겨 준 릴스로 숫자 갱신 (${seen.reels.length}개 중 이미 있던 것만)`);
+    }
+    // ② 모든 계정의 릴스 탭을 직접 훑기
+    //    (중간에 막혀도 뒤쪽 계정이 계속 빠지지 않게, 받은 지 오래된 계정부터)
+    const direct = got;
+    for (const a of prev.accounts || []) if (a.at) lastAt[a.name] = a.at;
+    const order = [...accounts].sort((a, b) => (lastAt[a] || 0) - (lastAt[b] || 0));
+    for (let i = 0; i < order.length && !blocked; i += BATCH) {
+      const part = order.slice(i, i + BATCH);
       let r = {};
       try {
         r = scrapeReels(part);
@@ -389,13 +416,20 @@ async function main() {
         delete r.__blocked;
         blocked = true;
       }
+      if (r.__limited) {
+        log("⏸ 인스타가 잠깐 막아서(429) 영상 수집은 여기까지 — 받은 것만 저장하고 내일 이어서 해요");
+        delete r.__limited;
+        blocked = true;
+      }
       for (const [u, d] of Object.entries(r)) {
         if (d.followers != null) followers[u] = d.followers;
         if (d.gone) for (const [c, x] of Object.entries(reels)) if (x.account === u) delete reels[c];
         for (const it of d.items) put({ ...it, account: u });
+        if (d.items.length || d.gone) lastAt[u] = Date.now();
         log(`  @${u}: 릴스 ${d.items.length}개${d.gone ? " (없어진 계정)" : ""}${d.error ? " 오류 " + d.error : ""}`);
       }
     }
+    log(`  릴스 탭에서 직접 받은 릴스 ${got - direct}개`);
   }
   if (!got) {
     if (blocked) {
@@ -437,7 +471,7 @@ async function main() {
   const names = source === "timeto" ? [...new Set(Object.values(reels).map((x) => x.account).filter(Boolean))] : accounts;
   fs.writeFileSync(
     prevFile,
-    JSON.stringify({ updatedAt: new Date().toISOString(), source, accounts: names.map((a) => ({ name: a, followers: followers[a] ?? null })), reels }),
+    JSON.stringify({ updatedAt: new Date().toISOString(), source, accounts: names.map((a) => ({ name: a, followers: followers[a] ?? null, ...(lastAt[a] ? { at: lastAt[a] } : {}) })), reels }),
   );
   log(`릴스 ${codes.length}개 저장 (새 썸네일 ${newThumbs}개)`);
   if (PUSH) {

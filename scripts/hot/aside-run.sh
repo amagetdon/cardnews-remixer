@@ -29,7 +29,7 @@ DEADLINE=$(( $(date +%s) + 6*3600 ))
   pgrep -xq Aside || { open -ga Aside; sleep 30; }
   # 실패하면(Aside 먹통·인터넷 끊김 등) 기존 데이터는 그대로 두고, 15분 간격으로 최대 5번 다시 시도
   # caffeinate: 수집하는 동안 맥이 잠들지 않게
-  ok=0
+  ok=0; T0=$(date +%s)
   for i in 1 2 3 4 5; do
     run_awake node "$BASE/repo/scripts/hot/aside-collect.mjs"; rc=$?
     if [ $rc = 0 ]; then ok=1; break; fi
@@ -39,10 +39,14 @@ DEADLINE=$(( $(date +%s) + 6*3600 ))
     echo "다시 시도 ($i/5) — 15분 뒤"; sleep 900
   done
   [ $ok = 1 ] || echo "❌ 오늘 수집 실패 — 사이트에는 어제 데이터가 그대로 보여요"
+  T1=$(date +%s); echo "⏱ 사진 수집 $(( (T1-T0)/60 ))분"
   # 영상 만들기 > 인기 영상 (쇼핑 릴스) — 실패해도 카드뉴스 수집에는 영향 없음
   # 수집 출처는 scripts/accounts.json 의 "source" 하나로 정한다: "timeto"(타임투 순위판) / "instagram"(이 Aside 로 직접)
-  if [ -f "$REELS" ] && [ "$SRC" = "instagram" ]; then
+  # 사람 확인 화면이 떴으면(rc 2) 인스타를 더 열지 않는다
+  if [ -f "$REELS" ] && [ "$SRC" = "instagram" ] && [ "$rc" != 2 ]; then
+    sleep 600  # 인스타를 연달아 열지 않게 10분 쉬고 시작
     run_awake node "$REELS" || echo "❌ 인기 영상 수집 실패 — 어제 데이터 그대로"
+    T2=$(date +%s); echo "⏱ 영상 수집 $(( (T2-T1)/60 ))분 · 사진+영상 합계 $(( (T2-T0)/60 ))분"
   fi
 } >> "$LOG" 2>&1
 # 30일 지난 로그 정리
