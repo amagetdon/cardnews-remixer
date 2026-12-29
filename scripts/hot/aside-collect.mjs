@@ -31,6 +31,9 @@ const REPO = "amagetdon/cardnews-remixer";
 const REELS_SEEN = path.join(BASE, "reels-seen.json"); // 이번 수집에서 본 릴스 (영상 쪽으로 넘김)
 const MAX_POSTS = Number(process.env.HOT_MAX_POSTS || 100); // 계정당 최근 게시물 몇 개까지 볼지
 const DETAIL_BATCH = 20; // 게시물당 1.5~5초 → 한 번에 20개 (Aside 1회 실행 120초 제한)
+// 게시물 페이지(/p/…)를 하루에 여는 횟수 — 많이 열면 로그인한 계정이 429 로 막혀 사람이 볼 때도 게시물이 안 열린다
+let postOpens = Number(process.env.HOT_POST_OPENS || 220); // 숫자 읽기 + 종류 확인 (슬라이드 받기는 SLIDES_MAX 만큼 따로)
+const WATCH_429 = `page.on("response", (r) => { if (r.status() === 429 && r.url().includes("instagram.com/p/")) limited = true; });`;
 const SLIDES_BATCH = 8; // 막힌 카드뉴스는 천천히 (하나에 5초쯤)
 const SLIDES_MAX = Number(process.env.HOT_SLIDES_MAX || 80);
 const PUSH = !process.argv.includes("--no-push");
@@ -101,11 +104,13 @@ function scrapeCounts(codes) {
   return repl(`
 const res = {};
 const t0 = Date.now();
+let limited = false;
+await openTab("about:blank");
+${WATCH_429}
 for (const c of ${JSON.stringify(codes)}) {
-  if (Date.now() - t0 > 120000) break;
+  if (limited || Date.now() - t0 > 120000) break;
   try {
-    if (!tabs.length) await openTab("https://www.instagram.com/p/" + c + "/");
-    else await page.goto("https://www.instagram.com/p/" + c + "/");
+    await page.goto("https://www.instagram.com/p/" + c + "/");
     let m = null;
     for (let i = 0; i < 8 && !m; i++) {
       await sleep(400);
@@ -124,8 +129,9 @@ for (const c of ${JSON.stringify(codes)}) {
     }
     if (m) res[c] = m;
   } catch (e) {}
+  await sleep(1000 + Math.random() * 1500);
 }
-__out = res;
+__out = { res, limited };
 `);
 }
 
@@ -133,9 +139,10 @@ __out = res;
  * 게시물 종류 확인 (한 번 확인한 게시물은 posts.json 에 kind 로 기억해서 다시 안 본다)
  * 임베드 페이지 한 장으로: 캐러셀인지, 슬라이드 중 영상이 있는지, 장수, 캡션
  */
-function scrapeDetails(codes) {
+function scrapeDetails(codes, maxOpens = 20) {
   return repl(`
 const res = [];
+let limited = false, opens = 0;
 for (const c of ${JSON.stringify(codes)}) {
   try {
     await openTab("https://www.instagram.com/p/" + c + "/embed/captioned/");
@@ -152,10 +159,14 @@ for (const c of ${JSON.stringify(codes)}) {
       }
     } catch (e) { info = null; } // 퍼가기 막힌 게시물은 여기서 깨진다 → 아래 일반 페이지로
     if (!info) {
-      // 퍼가기를 막아 둔 계정/게시물: 일반 게시물 페이지 안의 데이터(carousel_media)로 확인
+      // 퍼가기를 막아 둔 계정/게시물: 일반 게시물 페이지 안의 데이터(carousel_media)로 확인 (오늘 열 수 있는 만큼만, 나머지는 내일)
+      if (limited || opens >= ${maxOpens}) { res.push([c, null]); for (const t of [...tabs]) { try { await closeTab(t); } catch (e) {} } continue; }
+      opens++;
       for (const t of [...tabs]) { try { await closeTab(t); } catch (e) {} }
-      await openTab("https://www.instagram.com/p/" + c + "/");
-      await sleep(1200);
+      await openTab("about:blank");
+      ${WATCH_429}
+      await page.goto("https://www.instagram.com/p/" + c + "/");
+      await sleep(2000);
       info = await page.evaluate((code) => {
         const find = (o, d = 0) => {
           if (!o || typeof o !== "object" || d > 300) return null;
@@ -184,7 +195,7 @@ for (const c of ${JSON.stringify(codes)}) {
   } catch (e) { res.push([c, null]); }
   for (const t of [...tabs]) { try { await closeTab(t); } catch (e) {} }
 }
-__out = res;
+__out = { res, limited, opens };
 `);
 }
 
@@ -344,7 +355,9 @@ async function main() {
   const reelsSeen = [];
   const gone = new Set();
   let okAccounts = 0;
-  for (const account of accounts) {
+  // 게시물 페이지를 여는 횟수가 정해져 있으니 날마다 다른 계정부터 시작해 고르게 돌아간다
+  const from = (Math.floor(Date.now() / 86400_000) * 37) % accounts.length;
+  for (const account of [...accounts.slice(from), ...accounts.slice(0, from)]) {
     let r;
     for (let attempt = 1; attempt <= 2 && !r; attempt++) {
       try {
@@ -384,20 +397,29 @@ async function main() {
     // 숫자를 못 읽은 게시물 (릴스는 바로 뒤 영상 수집이 릴스 탭에서 한 번에 읽으므로 하나씩 열지 않는다)
     const missing = r.posts.map(([href, v]) => [codeOf(href), v]).filter(([c, v]) => c && !v.reel && !v.stats?.length).map(([c]) => c);
     const counts = {};
-    for (let k = 0; k < missing.length; k += 20) {
-      try { Object.assign(counts, scrapeCounts(missing.slice(k, k + 20))); }
+    // 새 게시물(격자 앞쪽)부터 계정마다 8개까지, 하루 전체로는 postOpens 만큼만 연다
+    const toOpen = missing.sort((a, b) => Number(known.has(a)) - Number(known.has(b))).slice(0, Math.min(8, Math.max(0, postOpens)));
+    postOpens -= toOpen.length;
+    for (let k = 0; k < toOpen.length; k += 20) {
+      try {
+        const { res, limited } = scrapeCounts(toOpen.slice(k, k + 20));
+        Object.assign(counts, res);
+        if (limited) {
+          log("  ⏸ 인스타가 잠깐 막아서(429) 오늘은 게시물 페이지를 더 열지 않아요");
+          postOpens = 0;
+        }
+      }
       catch (e) { log(`⚠ @${account} 숫자 읽기 실패: ${e.message.slice(0, 160)}`); }
     }
-    if (missing.length) log(`  @${account}: 게시물 페이지에서 숫자 읽음 ${Object.keys(counts).length}/${missing.length}`);
+    if (missing.length) log(`  @${account}: 게시물 페이지에서 숫자 읽음 ${Object.keys(counts).length}/${toOpen.length} (못 읽은 것 전체 ${missing.length})`);
     for (const [href, v] of r.posts) {
       const code = codeOf(href);
       if (!code) continue;
       const c = counts[code];
       // 릴스·영상 → 영상 인기 게시물로
       if (v.reel || c?.reel) {
-        if (!c && !v.stats?.length) continue; // 숫자 없는 릴스는 영상 수집이 직접 읽는다
         const st = v.stats?.length >= 2 ? [parseCount(v.stats[0][0]), parseCount(v.stats[1][0])] : null;
-        reelsSeen.push({ code, account, likes: c?.likes ?? st?.[0] ?? null, comments: c?.comments ?? st?.[1] ?? 0, views: c?.views ?? null, takenAt: c?.takenAt ?? 0, caption: (c?.caption || v.alt || "").slice(0, 400), thumbUrl: v.src || "" });
+        reelsSeen.push({ code, account, likes: c?.likes ?? st?.[0] ?? null, comments: c?.comments ?? st?.[1] ?? null, views: c?.views ?? null, takenAt: c?.takenAt ?? 0, caption: (c?.caption || v.alt || "").slice(0, 400), thumbUrl: v.src || "" });
         continue;
       }
       if (c) {
@@ -430,7 +452,9 @@ async function main() {
   for (let i = 0; i < unknown.length; i += DETAIL_BATCH) {
     if (i && i % 100 === 0) log(`    …${i}/${unknown.length}`);
     try {
-      for (const [c, d] of scrapeDetails(unknown.slice(i, i + DETAIL_BATCH))) if (d) details.set(c, d);
+      const { res, limited, opens } = scrapeDetails(unknown.slice(i, i + DETAIL_BATCH), Math.max(0, postOpens));
+      postOpens = limited ? 0 : postOpens - opens;
+      for (const [c, d] of res) if (d) details.set(c, d);
     } catch (e) {
       log(`⚠ 게시물 확인 일부 실패: ${e.message.slice(0, 200)}`);
     }

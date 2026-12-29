@@ -393,7 +393,7 @@ async function main() {
         if (it.caption) captions.set(it.code, String(it.caption).slice(0, 600));
         const old = reels[it.code];
         if (!old) continue; // 새 릴스는 ②에서 계정마다 최근 것만 받는다 (여기 것까지 다 넣으면 썸네일이 수백 MB 로 불어남)
-        put({ ...it, views: it.views ?? old?.views ?? null, takenAt: it.takenAt || old?.takenAt || 0, caption: it.caption || old?.caption || "", duration: old?.duration ?? null });
+        put({ ...it, comments: it.comments ?? old?.comments ?? 0, views: it.views ?? old?.views ?? null, takenAt: it.takenAt || old?.takenAt || 0, caption: it.caption || old?.caption || "", duration: old?.duration ?? null });
       }
       log(`  사진 수집기가 넘겨 준 릴스로 숫자 갱신 (${seen.reels.length}개 중 이미 있던 것만)`);
     }
