@@ -1093,3 +1093,17 @@ input[type="range"] { width: 100%; height: 32px; accent-color: var(--primary); }
 @media (max-width: 640px) {
   .site-nav .site-tabs { flex-wrap: wrap; row-gap: 0; }
 }
+
+/* ── 게시물 보기 (스튜디오 안에서 뜨는 창) ───────────────────── */
+.post-view { width: min(480px, calc(100vw - 24px)); max-width: none; max-height: none; height: fit-content; margin: auto; padding: 0; border: 0; border-radius: var(--radius); background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); overflow: hidden; }
+.post-view::backdrop { background: rgba(10, 16, 30, 0.6); }
+.post-view-in { display: flex; flex-direction: column; max-height: calc(100dvh - 32px); }
+.post-view-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 12px 12px 18px; }
+.post-view-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; background: #fff; }
+.post-view-body iframe { display: block; width: 100%; height: min(640px, 66dvh); border: 0; }
+.post-view-foot { margin: 0; padding: 12px 18px 14px; font-size: 0.86rem; line-height: 1.5; color: var(--muted); }
+.post-view-head .btn { flex: none; width: auto; }
+.post-view-own { padding: 4px 18px 16px; background: var(--surface); }
+.post-view-own img { display: block; width: 100%; max-height: 56dvh; object-fit: contain; border-radius: var(--radius-sm); background: var(--bg-soft); }
+.post-view-own p { margin: 12px 0 0; font-size: 0.94rem; line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; }
+.post-view-foot a { color: var(--primary); font-weight: 700; }

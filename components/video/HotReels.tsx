@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import PostView from "@/components/PostView";
 import { useRouter } from "next/navigation";
 import { CATEGORIES, categorize, type HotCategory } from "@/lib/hot-category";
 import type { HotReel, ReelsData } from "@/lib/reels";
@@ -219,9 +220,7 @@ export default function HotReels() {
               <span className="hot-rank">{i + 1}</span>
               {r.duration ? <span className="hot-slides">▶ {Math.round(r.duration)}초</span> : null}
               <div className="hot-actions">
-                <a className="btn btn-secondary" href={`https://www.instagram.com/reel/${r.code}/`} target="_blank" rel="noopener noreferrer">
-                  게시물 보기 ↗
-                </a>
+                <PostView post={r} kind="reel" />
                 <button className="btn btn-primary" onClick={() => remix(r)}>
                   각색하기 ▶
                 </button>

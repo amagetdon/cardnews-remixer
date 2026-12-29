@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import PostView from "@/components/PostView";
 import { useRouter } from "next/navigation";
 import type { HotData, HotPeriod, HotPost, HotSort } from "@/lib/hot";
 import { CATEGORIES, categorize, type HotCategory } from "@/lib/hot-category";
@@ -216,14 +217,7 @@ export default function HotBoard() {
               <span className="hot-rank">{i + 1}</span>
               {p.slides > 1 && <span className="hot-slides">▦ {p.slides}장</span>}
               <div className="hot-actions">
-                <a
-                  className="btn btn-secondary"
-                  href={`https://www.instagram.com/p/${p.code}/`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  게시물 보기 ↗
-                </a>
+                <PostView post={p} kind="p" />
                 <button className="btn btn-primary" onClick={() => remix(p)}>
                   각색하기 ▶
                 </button>
