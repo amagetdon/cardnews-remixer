@@ -42,3 +42,25 @@
   [data-design="v2"] .vp-item small { font-size: 0.8rem; line-height: 1.45; }
   [data-design="v2"] .hero-lead { text-wrap: pretty; word-break: keep-all; }
 }
+
+/* 머리줄: 로고·메뉴·단추가 꺾이거나 넘치지 않게 덜 중요한 글자부터 줄인다 */
+.header-right .account-btn { white-space: nowrap; }
+@media (min-width: 641px) {
+  .header-right .theme-toggle { width: 42px; min-height: 42px; justify-content: center; padding: 0; }
+  .header-right .theme-toggle span { display: none; }
+}
+@media (min-width: 641px) and (max-width: 1160px) {
+  .site-header .brand { font-size: 28px; }
+  .site-header .mode-switch .mode-btn { padding-inline: 13px; }
+  .header-right { gap: 6px; }
+  .header-right .account-dot { display: none; }
+}
+@media (max-width: 640px) {
+  .header-right { gap: 5px; }
+  .site-header .brand-sub, .header-right .account-dot { display: none; }
+}
+@media (max-width: 370px) {
+  .header-right { gap: 3px; }
+  .header-right .account-btn { padding: 6px 7px; font-size: 0.76rem; }
+  .header-right .theme-toggle { padding: 6px 8px; }
+}

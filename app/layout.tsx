@@ -42,7 +42,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <div className="site-header-inner">
             <Brand />
             <div className="header-right">
-              <DonBot demo={!AUTH_ENABLED && isMockMode()} />
               <AccountButton />
               <ThemeToggle />
             </div>
@@ -53,6 +52,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </header>
         {children}
         {DESIGN === "v2" && <ClickFx />}
+        <DonBot demo={!AUTH_ENABLED && isMockMode()} />
       </body>
     </html>
   );
