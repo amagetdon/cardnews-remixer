@@ -1,0 +1,95 @@
+/*
+ * 새 디자인(v2)의 움직임 — 올렸을 때·눌렀을 때 느낌은 전부 여기서 정한다. 끄려면 layout.tsx 의 import 한 줄과 <ClickFx/> 를 빼면 된다.
+ *  - 올리기: 살짝 떠오르고 그림자가 깊어짐 (큰 파란 버튼은 빛이 한 번 지나감)
+ *  - 누르기: 바로 쏙 들어감 → 떼면 통 튀며 파란 물결 (components/ClickFx.tsx)
+ *  - 폰은 '올리기'가 없으므로 누르기만, '동작 줄이기'를 켠 사람은 전부 멈춤
+ * transform 대신 translate·scale·rotate 를 따로 써서 원래 있던 배치용 transform 과 부딪히지 않는다.
+ */
+:root[data-design="v2"] {
+  --spring: linear(0, 0.33 8%, 0.79 18%, 1.05 29%, 1.09 37%, 1.02 55%, 0.995 70%, 1);
+  --glide: cubic-bezier(0.22, 1, 0.36, 1);
+  --glow: 43, 111, 255;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* ── 누르기: 들어갈 땐 빠르게, 나올 땐 튕기며 ── */
+  [data-design="v2"] :is(.btn, .mode-btn, .account-btn, .theme-toggle, .hot-cat, .fav-btn, .fav-filter, .swatch, .layout-pick, .link-btn, .fp-current, .bio-image-box, .bio-move button, .vt-preset, .vp-item, .vp-card, .vv-card, .hot-card, .strip-card, .adm-switch, .bot-fab, .bot-links > *, .bot-chips > *, .bot-box button) {
+    transition: translate 0.45s var(--spring), scale 0.45s var(--spring), rotate 0.45s var(--spring), transform 0.45s var(--spring), box-shadow 0.3s var(--glide), background-color 0.2s, border-color 0.2s, color 0.2s, opacity 0.2s, background-position 0.8s ease-in-out;
+  }
+  [data-design="v2"] :is(.btn, .mode-btn, .account-btn, .theme-toggle, .hot-cat, .fav-btn, .fav-filter, .swatch, .layout-pick, .fp-current, .bio-image-box, .bio-move button, .adm-switch, .bot-fab, .bot-links > *, .bot-chips > *, .bot-box button):active:not(:disabled) { scale: 0.94; transition-duration: 0.08s; }
+  [data-design="v2"] :is(.btn-huge, .btn-block, .vt-preset, .vp-item, .vp-card, .hot-card, .strip-card):active:not(:disabled, :has(:is(a, button):active)) { scale: 0.975; transition-duration: 0.08s; }
+  [data-design="v2"] .btn:active:not(:disabled) { transform: none; }
+  [data-design="v2"] :is(.seg, .vv-tabs) button { transition: background-color 0.25s, color 0.2s, box-shadow 0.25s, scale 0.45s var(--spring); }
+  [data-design="v2"] :is(.seg, .vv-tabs) button:active { scale: 0.95; transition-duration: 0.08s; }
+
+  /* 큰 파란 버튼 위로 지나가는 빛 (평소엔 버튼 밖에 있다) */
+  [data-design="v2"] .btn-primary:not(:disabled) {
+    background-image: linear-gradient(105deg, transparent 42%, rgba(255, 255, 255, 0.34) 50%, transparent 58%);
+    background-size: 280% 100%; background-position: 130% 0; background-repeat: no-repeat;
+  }
+
+  /* ── 올리기 (마우스가 있는 기기만) ── */
+  @media (hover: hover) {
+    [data-design="v2"] .btn:hover:not(:disabled) { translate: 0 -2px; box-shadow: 0 8px 20px rgba(15, 40, 110, 0.14); }
+    [data-design="v2"] .btn-primary:hover:not(:disabled) { box-shadow: 0 10px 26px rgba(var(--glow), 0.42); background-position: -30% 0; }
+    [data-design="v2"] :is(.mode-btn:not(.on), .account-btn, .theme-toggle, .hot-cat, .fav-filter, .fp-current, .bot-links > *, .bot-chips > *):hover { translate: 0 -2px; }
+    [data-design="v2"] :is(.account-btn, .theme-toggle, .fav-filter, .bot-links > *, .bot-chips > *):hover { box-shadow: 0 6px 16px rgba(15, 40, 110, 0.14); }
+    [data-design="v2"] .bio-move button:hover:not(:active) { scale: 1.12; }
+    [data-design="v2"] .swatch:hover:not(:active) { scale: 1.08; }
+    [data-design="v2"] :is(.seg, .vv-tabs) button:not(.on):hover { background-color: rgba(var(--glow), 0.1); color: var(--primary); }
+    [data-design="v2"] .adm-switch:hover > span { box-shadow: 0 0 0 5px rgba(var(--glow), 0.16); }
+    [data-design="v2"] summary { transition: color 0.2s, translate 0.45s var(--spring); }
+    [data-design="v2"] summary:hover { color: var(--primary); translate: 3px 0; }
+    [data-design="v2"] .fav-btn:hover:not(:active) { scale: 1.18; }
+
+    /* 카드: 더 높이 뜨고 사진이 천천히 다가온다 */
+    [data-design="v2"] :is(.hot-card, .vv-card, .vp-card, .tpl-card):hover { box-shadow: 0 18px 40px rgba(15, 40, 110, 0.18); }
+    [data-design="v2"] :is(.hot-card, .vv-card, .vp-card):hover { transform: translateY(-6px); }
+    [data-design="v2"] :is(.vv-card, .vp-card):hover { border-color: rgba(var(--glow), 0.55); }
+    [data-design="v2"] a.strip-card:hover { transform: translateY(-6px) scale(1.02); box-shadow: 0 18px 36px rgba(15, 40, 110, 0.24); }
+    [data-design="v2"] :is(.hot-thumb, .strip-card, .vv-face) img { transition: transform 0.8s var(--glide); }
+    [data-design="v2"] :is(.hot-card:hover .hot-thumb, .strip-card:hover, .vv-card:hover .vv-face) img { transform: scale(1.07); }
+    [data-design="v2"] :is(.vp-item, .vt-preset):hover { translate: 4px 0; border-color: rgba(var(--glow), 0.6); box-shadow: 0 8px 20px rgba(15, 40, 110, 0.12); }
+
+    /* 로고 붓은 한 번 쓱, 어둡게 단추의 달은 빙글 */
+    [data-design="v2"] .brand:hover .brand-brush { animation: fx-brush 0.7s var(--glide); }
+    [data-design="v2"] .theme-toggle svg { transition: rotate 0.6s var(--spring); }
+    [data-design="v2"] .theme-toggle:hover svg { rotate: -28deg; }
+
+    /* 글자 링크: 밑줄이 왼쪽부터 그어진다 */
+    [data-design="v2"] :is(.vv-now a, .vd-personas .vv-now .link-btn, .strip-head a) {
+      text-decoration: none; background: linear-gradient(currentColor, currentColor) 0 100% / 100% 1.5px no-repeat; padding-bottom: 2px;
+      transition: background-size 0.45s var(--glide), translate 0.45s var(--spring);
+    }
+    [data-design="v2"] :is(.vv-now a, .vd-personas .vv-now .link-btn, .strip-head a):hover { translate: 3px 0; animation: fx-line 0.5s var(--glide); }
+
+    /* 입력칸: 올리면 테두리가 먼저 반응 */
+    [data-design="v2"] :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), textarea, select):hover:not(:focus, :disabled) { border-color: rgba(var(--glow), 0.55); }
+
+    /* 돈어시: 올리면 손 흔들듯 까딱 */
+    [data-design="v2"] .bot-fab:hover { transform: translateY(-4px) scale(1.06); box-shadow: 0 16px 34px rgba(var(--glow), 0.5); }
+    [data-design="v2"] .bot-fab:hover img { animation: fx-wave 0.8s ease-in-out; }
+  }
+
+  /* 메뉴 밑줄이 가운데서 자라난다 */
+  [data-design="v2"] .tabs .tab { background: linear-gradient(var(--primary), var(--primary)) 50% 100% / 0 3px no-repeat border-box; transition: color 0.2s, background-size 0.4s var(--glide), border-color 0.2s; }
+  [data-design="v2"] .tabs .tab:not(.on):is(:hover, :focus-visible) { background-size: 70% 3px; color: var(--primary); }
+  [data-design="v2"] :is(input, textarea, select) { transition: border-color 0.2s, box-shadow 0.25s var(--glide); }
+
+  /* 켜고 끄기: 동그라미가 튕기며 넘어간다 */
+  [data-design="v2"] .adm-switch > span, [data-design="v2"] .adm-switch > span::after { transition: background 0.25s, box-shadow 0.25s, transform 0.5s var(--spring); }
+
+  /* 펼쳐지는 것들은 아래에서 스르륵 */
+  [data-design="v2"] :is(details[open] > :not(summary), .vp-picker, .bot-msg, .bot-links, .notice) { animation: fx-rise 0.45s var(--glide) backwards; }
+  [data-design="v2"] .bot-box { transform-origin: 100% 100%; animation: fx-pop 0.4s var(--spring); }
+  [data-design="v2"] .vp-cards .vp-card { animation: fx-rise 0.5s var(--glide) backwards; }
+  [data-design="v2"] .vp-cards .vp-card:nth-child(2) { animation-delay: 0.04s; }
+  [data-design="v2"] .vp-cards .vp-card:nth-child(3) { animation-delay: 0.08s; }
+  [data-design="v2"] .vp-cards .vp-card:nth-child(n + 4) { animation-delay: 0.12s; }
+}
+
+@keyframes fx-rise { from { opacity: 0; translate: 0 12px; } }
+@keyframes fx-pop { from { opacity: 0; scale: 0.86; translate: 0 16px; } }
+@keyframes fx-line { from { background-size: 0 1.5px; } }
+@keyframes fx-brush { 35% { rotate: -16deg; translate: -2px 2px; } 70% { rotate: 8deg; } }
+@keyframes fx-wave { 25% { rotate: -9deg; } 55% { rotate: 8deg; } 80% { rotate: -4deg; } }
