@@ -2,7 +2,6 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { DIRTY_ATTR } from "@/components/SiteNav";
 import { FAQS, PAGES, suggestFor, type Faq, type PageId } from "@/lib/bot/guide";
 import { supabaseBrowser } from "@/lib/supabase/client";
@@ -12,7 +11,7 @@ type Msg = { role: "user" | "bot"; text: string; note?: string; links?: PageId[]
 const KEEP = "donbot.chat";
 const FACE = "/bot/don.webp";
 
-/** 돈어시 — 로그인한 사람에게만 화면 맨 위 메뉴 줄 오른쪽에 늘 보이는 도우미. 화면을 옮겨도 대화가 이어진다 (이 탭 안에서만 기억) */
+/** 돈어시 — 로그인한 사람에게만 오른쪽 아래에 늘 보이는 도우미. 화면을 옮겨도 대화가 이어진다 (이 탭 안에서만 기억) */
 export default function DonBot({ demo }: { demo: boolean }) {
   const sb = supabaseBrowser();
   const path = usePathname() || "/";
@@ -106,9 +105,8 @@ export default function DonBot({ demo }: { demo: boolean }) {
   );
 
   return (
-    <div className="bot" onKeyDown={(e) => e.key === "Escape" && open && close()}>
-      {/* 메뉴 줄 안에 두면 폰에서 화면 아래로 못 펼쳐서, 창은 body 에 붙인다 */}
-      {open && createPortal(
+    <div className={`bot ${open ? "open" : ""}`} onKeyDown={(e) => e.key === "Escape" && open && close()}>
+      {open && (
         <section className="bot-box" role="dialog" aria-label="돈어시">
           <header>
             {face(44)}
@@ -160,11 +158,10 @@ export default function DonBot({ demo }: { demo: boolean }) {
             />
             <button type="submit" disabled={busy || !text.trim()}>보내기</button>
           </form>
-        </section>,
-        document.body,
+        </section>
       )}
       <button ref={fab} type="button" className="bot-fab" aria-label={open ? "돈어시 닫기" : "돈어시 열기"} aria-expanded={open} onClick={() => setOpen(!open)}>
-        {face(34)}
+        {face(68)}
         <span>돈어시</span>
       </button>
     </div>
