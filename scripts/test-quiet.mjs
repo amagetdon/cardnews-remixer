@@ -1,6 +1,6 @@
 // 말 없는 영상 규칙 테스트 — npm run test:quiet
 import assert from "node:assert/strict";
-import { hardlySpoken, quietRange, quietTimes } from "../lib/video/quiet.ts";
+import { capOmit, hardlySpoken, minQuietLines, quietRange, quietTimes } from "../lib/video/quiet.ts";
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log("ok", name); };
 test("효과음뿐이면 말 없음, 내레이션이면 AI 가 한 번 더", () => {
@@ -23,5 +23,12 @@ test("장면이 뒤에 몰려도 자막이 안 넘친다", () => ok(quietTimes(L
 test("자리보다 줄이 많으면 줄이고 첫 줄·끝 줄은 남긴다", () => {
   const r = quietTimes(L(Array.from({ length: 12 }, (_, i) => [i, `자막 ${i} 번째 줄이에요`])), 10, false);
   ok(r, 7.5); assert.equal(r[0].text, "자막 0 번째 줄이에요"); assert.equal(r.at(-1).text, "자막 11 번째 줄이에요");
+});
+test("군더더기를 빼도 목표보다 한 줄까지만 줄어든다", () => {
+  assert.equal(minQuietLines(6), 5);
+  assert.deepEqual(capOmit([2, 3, 4], 6, 6), [2]);
+  assert.deepEqual(capOmit([2, 3], 5, 6), []);
+  assert.deepEqual(capOmit([2], 3, 3), []);
+  assert.deepEqual(capOmit([2, 3], 4, 6), []);
 });
 console.log(`${n}개 통과`);

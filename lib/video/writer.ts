@@ -16,14 +16,14 @@ import { PERSONA_COMMON, type Persona } from "./persona";
 import { CAPTION_RULE, WORD_RULE, dmFor, pinnedFor } from "./post";
 import { PLAN_BUDGET, badness, callTimeout, lineLimit, repeatedLines, retryDelay, chars, checkScript, splitLongLines, targetRange, tidyCaption, tidyLine } from "./quality";
 import { type Line, type VideoPlan } from "./shared";
-import { quietRange } from "./quiet";
+import { capOmit, minQuietLines, quietRange } from "./quiet";
 
 type Frame = { t: number; dataUrl: string };
 export type WriteInput = { frames: Frame[]; caption: string; cta: string; duration: number; maxChars: number; speed: number; slotText: string; direction?: string; vspeed?: number; /** 요청 시작 시각 — 시간 예산 계산용 */ startedAt?: number; /** 말 없는 영상 — 완성본 길이(초), synced: 화면이 원본 그대로 흐름 */ quiet?: { total: number; synced: boolean } };
 
 /** 써야 할 글자 범위 — 목소리가 없으면 화면에 띄울 자막 몇 줄 분량만 */
 const rangeFor = (x: Persona | undefined, i: WriteInput) => (i.quiet ? quietRange(i.quiet.total, i.maxChars) : targetRange(x, i.duration / (i.vspeed ?? 1), i.speed));
-const linesFor = (range: { min: number; max: number; lines?: number }, maxChars: number) => (range.lines ? { min: Math.max(3, range.lines - 1), max: range.lines } : lineCount(range, maxChars));
+const linesFor = (range: { min: number; max: number; lines?: number }, maxChars: number) => (range.lines ? { min: minQuietLines(range.lines), max: range.lines } : lineCount(range, maxChars));
 
 const MODEL_FALLBACK = process.env.OPENAI_TEXT_MODEL_FALLBACK || "";
 
@@ -160,14 +160,21 @@ function toPlan(v: Version, x: Persona, i: WriteInput): VideoPlan {
 
 /** 페르소나 하나로 쓰고 → 저장 전 검사 → 걸리면 이유를 붙여 한 번 다시 */
 /** 글자 수가 범위 아래로 모자란 정도 (0 = 충분, 1 = 텅 빔) */
-export function shortfall(p: VideoPlan, range: { min: number; max: number }): number {
+export function shortfall(p: VideoPlan, range: { min: number; max: number; lines?: number }): number {
   const n = chars(p.lines.map((l) => l.text).join(""));
-  return n >= range.min ? 0 : (range.min - n) / range.min;
+  // 말 없는 영상은 글자보다 줄 수가 중요 — 줄이 모자라면 한 자막이 너무 오래 떠 있다
+  const need = range.lines ? minQuietLines(range.lines) : 0;
+  return Math.max(n >= range.min ? 0 : (range.min - n) / range.min, p.lines.length >= need ? 0 : (need - p.lines.length) / need);
 }
 
 export async function writeVersion(x: Persona, i: WriteInput): Promise<VideoPlan> {
   const range = rangeFor(x, i);
-  const check = (p: VideoPlan) => checkScript(p.lines.map((l) => l.text), { persona: x, source: i.caption, cta: p.cta, range, maxChars: i.maxChars });
+  const check = (p: VideoPlan) => {
+    const found = checkScript(p.lines.map((l) => l.text), { persona: x, source: i.caption, cta: p.cta, range, maxChars: i.maxChars });
+    const need = i.quiet ? linesFor(range, i.maxChars).min : 0;
+    if (p.lines.length && p.lines.length < need && !found.some((q) => q.code === "short")) found.push({ code: "short", msg: `자막이 ${p.lines.length}줄뿐이에요. 적어도 ${need}줄로, 화면에 보이는 다른 장면을 짚는 줄을 더 쓰세요.` });
+    return found;
+  };
   const startedAt = i.startedAt ?? Date.now();
   if (isMockMode()) {
     const ex = x.example.split("\n").map((t) => t.trim()).filter(Boolean).slice(0, i.quiet ? linesFor(range, i.maxChars).max : undefined);
@@ -274,7 +281,7 @@ export async function judgeVersions(plans: VideoPlan[], i: WriteInput, personas:
       model: TEXT_MODEL,
       instructions:
         "당신은 쇼핑 릴스 편집 감독입니다. 소스 장면 사진(시각 표시)과 대본 버전들을 보고, 줄마다 그 말을 화면으로 받쳐 줄 장면이 있는지 엄격하게 판정합니다. " +
-        "말이 가리키는 대상·동작이 사진에 실제로 보이면 good, 비슷하면 weak, 없으면 none. 첫 줄은 첫 장면에서 바로 보이는 변화와 짝이 맞아야 합니다. " +
+        "말이 가리키는 대상·동작이 사진에 실제로 보이면 good, 비슷하면 weak, 없으면 none. 글자를 지우다 뭉개지거나 얼룩진 자국이 눈에 띄는 장면은 다른 장면이 있으면 고르지 마세요. 첫 줄은 첫 장면에서 바로 보이는 변화와 짝이 맞아야 합니다. " +
         "rewrite 는 none 인 줄만, 보이는 장면에 맞춰 말만 살짝 바꾸세요(첫 줄은 바꾸지 말고 빈 문자열). 효능·수치를 새로 만들지 마세요.",
       input: [
         {
@@ -315,7 +322,8 @@ export async function judgeVersions(plans: VideoPlan[], i: WriteInput, personas:
     });
     const fitOf = (n: number) => j.lines.find((x) => x.n === n)?.fit;
     // 군더더기 빼기 — 첫 줄·끝 줄·잘 맞는 시연 줄은 안 빼고, 빼도 길이 범위 아래로 안 내려갈 때만
-    const omit = [...new Set(j.omit)].filter((n) => n > 1 && n < last && fitOf(n) !== "good").slice(0, 3);
+    const extra = [...new Set(j.omit)].filter((n) => n > 1 && n < last && fitOf(n) !== "good").slice(0, 3);
+    const omit = i.quiet ? capOmit(extra, last, quietRange(i.quiet.total, i.maxChars).lines) : extra;
     const after = lines.filter((_, k) => !omit.includes(k + 1));
     const omitted = chars(after.map((l) => l.text).join("")) >= range.min ? omit : [];
     if (omitted.length) lines = after;
@@ -333,7 +341,7 @@ const reviewSchema = z.object({
     z.object({
       n: z.number(),
       match: z.number().describe("말과 화면이 맞는 정도 1~5"),
-      quality: z.number().describe("화질·구도(흐림, 글자 남음, 가림) 1~5"),
+      quality: z.number().describe("화질·구도(흐림, 글자 남음, 글자를 지우다 뭉개진 자국·얼룩, 가림) 1~5"),
       flow: z.number().describe("앞뒤 장면과의 흐름 1~5"),
       swap: z.number().describe("점수가 낮으면 바꿀 후보 장면 시각(초), 아니면 -1"),
     }),
