@@ -31,6 +31,8 @@ const REPO = "amagetdon/cardnews-remixer";
 const REELS_SEEN = path.join(BASE, "reels-seen.json"); // 이번 수집에서 본 릴스 (영상 쪽으로 넘김)
 const MAX_POSTS = Number(process.env.HOT_MAX_POSTS || 100); // 계정당 최근 게시물 몇 개까지 볼지
 const DETAIL_BATCH = 20; // 게시물당 1.5~5초 → 한 번에 20개 (Aside 1회 실행 120초 제한)
+const SLIDES_BATCH = 8; // 막힌 카드뉴스는 천천히 (하나에 5초쯤)
+const SLIDES_MAX = Number(process.env.HOT_SLIDES_MAX || 80);
 const PUSH = !process.argv.includes("--no-push");
 // --keep-local: 받아 둔 로컬 데이터를 그대로 이어서 씀 (테스트용, 평소엔 GitHub 의 최신 데이터를 받아 옴)
 const KEEP_LOCAL = process.argv.includes("--keep-local");
@@ -194,10 +196,15 @@ __out = res;
 function scrapeSlides(codes) {
   return repl(`
 const res = [];
+let limited = false;
 for (const c of ${JSON.stringify(codes)}) {
+  if (limited) break;
   try {
-    await openTab("https://www.instagram.com/p/" + c + "/");
-    await sleep(1200);
+    await openTab("about:blank");
+    // 429 = 인스타가 '너무 자주 열었다'고 막은 것 → 더 열지 않고 바로 멈춘다
+    page.on("response", (r) => { if (r.status() === 429 && r.url().includes("instagram.com/p/")) limited = true; });
+    await page.goto("https://www.instagram.com/p/" + c + "/");
+    await sleep(3000 + Math.random() * 3000);
     res.push([c, await page.evaluate((code) => {
       const find = (o, d = 0) => {
         if (!o || typeof o !== "object" || d > 300) return null;
@@ -220,7 +227,7 @@ for (const c of ${JSON.stringify(codes)}) {
   } catch (e) { res.push([c, null]); }
   for (const t of [...tabs]) { try { await closeTab(t); } catch (e) {} }
 }
-__out = res;
+__out = { res, limited };
 `);
 }
 
@@ -374,8 +381,8 @@ async function main() {
     // 릴스 주소(/reel/코드)도 릴스로 본다
     for (const [href, v] of r.posts) if (/\/reel\//.test(href)) v.reel = true;
     const codeOf = (href) => href.match(/\/(?:p|reel)\/([^/]+)/)?.[1];
-    // 숫자를 못 읽은 게시물(릴스 포함 — 릴스는 영상 쪽으로 넘긴다)
-    const missing = r.posts.map(([href, v]) => [codeOf(href), v]).filter(([c, v]) => c && !v.stats?.length).map(([c]) => c);
+    // 숫자를 못 읽은 게시물 (릴스는 바로 뒤 영상 수집이 릴스 탭에서 한 번에 읽으므로 하나씩 열지 않는다)
+    const missing = r.posts.map(([href, v]) => [codeOf(href), v]).filter(([c, v]) => c && !v.reel && !v.stats?.length).map(([c]) => c);
     const counts = {};
     for (let k = 0; k < missing.length; k += 20) {
       try { Object.assign(counts, scrapeCounts(missing.slice(k, k + 20))); }
@@ -388,6 +395,7 @@ async function main() {
       const c = counts[code];
       // 릴스·영상 → 영상 인기 게시물로
       if (v.reel || c?.reel) {
+        if (!c && !v.stats?.length) continue; // 숫자 없는 릴스는 영상 수집이 직접 읽는다
         const st = v.stats?.length >= 2 ? [parseCount(v.stats[0][0]), parseCount(v.stats[1][0])] : null;
         reelsSeen.push({ code, account, likes: c?.likes ?? st?.[0] ?? null, comments: c?.comments ?? st?.[1] ?? 0, views: c?.views ?? null, takenAt: c?.takenAt ?? 0, caption: (c?.caption || v.alt || "").slice(0, 400), thumbUrl: v.src || "" });
         continue;
@@ -439,20 +447,27 @@ async function main() {
   const freshBy = new Map(finalFresh.map((p) => [p.code, p]));
   const all = new Map([...db.posts.map((p) => [p.code, p]), ...finalFresh.map((p) => [p.code, { ...known.get(p.code), ...p }])]);
   const soon = Date.now() + 2 * 86400_000;
-  const blocked = [...all.values()].filter(
-    (p) => accounts.includes(p.account) && p.kind === "carousel" && p.embed === false && !(p.slidesExp > soon),
-  );
+  // 하루에 SLIDES_MAX 개까지만, 반응 좋은 것부터 (한꺼번에 열면 인스타가 막는다 — 나머지는 다음 날)
+  const blocked = [...all.values()]
+    .filter((p) => accounts.includes(p.account) && !gone.has(p.account) && p.kind === "carousel" && p.embed === false && !(p.slidesExp > soon))
+    .sort((a, b) => (b.comments || 0) - (a.comments || 0))
+    .slice(0, SLIDES_MAX);
   log(`  퍼가기 막힌 카드뉴스 슬라이드 받기 ${blocked.length}개`);
   let gotSlides = 0;
-  for (let i = 0; i < blocked.length; i += DETAIL_BATCH) {
+  for (let i = 0; i < blocked.length; i += SLIDES_BATCH) {
     try {
-      for (const [c, d] of scrapeSlides(blocked.slice(i, i + DETAIL_BATCH).map((p) => p.code))) {
+      const { res, limited } = scrapeSlides(blocked.slice(i, i + SLIDES_BATCH).map((p) => p.code));
+      for (const [c, d] of res) {
         if (!d?.urls?.length) continue;
         const add = { slideUrls: d.urls, slidesExp: urlsExpire(d.urls), fullCaption: d.caption };
         const prev = db.posts.find((p) => p.code === c);
         if (prev) Object.assign(prev, add);
         if (freshBy.has(c)) Object.assign(freshBy.get(c), add);
         gotSlides++;
+      }
+      if (limited) {
+        log("  ⏸ 인스타가 잠깐 막아서(429) 슬라이드 받기는 여기까지 — 내일 이어서 받아요");
+        break;
       }
     } catch (e) {
       log(`⚠ 슬라이드 받기 일부 실패: ${e.message.slice(0, 200)}`);
