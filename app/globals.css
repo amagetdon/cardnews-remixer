@@ -758,7 +758,7 @@ input[type="range"] { width: 100%; height: 32px; accent-color: var(--primary); }
     0.072em 0.072em 0 var(--logo-blue-deep),
     0.1em 0.13em 0.18em var(--logo-drop);
 }
-.brand-rest {
+.brand-rest, .brand-sub {
   color: var(--text);
   text-shadow: 0.006em 0.006em 0 var(--logo-ink-side),
     0.012em 0.012em 0 var(--logo-ink-side),
@@ -774,16 +774,8 @@ input[type="range"] { width: 100%; height: 32px; accent-color: var(--primary); }
     0.072em 0.072em 0 var(--logo-ink-deep),
     0.1em 0.13em 0.18em var(--logo-drop);
 }
-.brand-sub {
-  margin-left: 10px;
-  padding-bottom: 3px;
-  font-family: var(--font-pretendard), sans-serif;
-  font-weight: 800;
-  font-size: 17px;
-  letter-spacing: -0.02em;
-  color: var(--muted);
-  white-space: nowrap;
-}
+/* '스튜디오'도 같은 글꼴·크기·입체로 한 덩어리처럼 (작은 띄어쓰기만) */
+.brand-sub { margin-left: 0.2em; white-space: nowrap; }
 /* 붓: '돈' 왼쪽에서 글자를 쓰는 모양 */
 .brand-brush {
   width: 36px; height: 44px;
@@ -811,7 +803,6 @@ input[type="range"] { width: 100%; height: 32px; accent-color: var(--primary); }
   .theme-toggle { padding: 7px 10px; }
   .theme-toggle span { display: none; }
   .brand { font-size: 28px; }
-  .brand-sub { font-size: 14px; margin-left: 7px; padding-bottom: 2px; }
   .brand-brush { width: 31px; height: 38px; margin: 0 -8px -1px -7px; }
 }
 

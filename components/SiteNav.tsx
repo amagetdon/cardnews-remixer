@@ -76,6 +76,13 @@ export default function SiteNav() {
     return () => ro.disconnect();
   }, []);
 
+  // 폰에서는 메뉴가 한 줄로 옆으로 밀린다 → 지금 화면의 메뉴가 보이게 당겨 둔다
+  useEffect(() => {
+    const on = document.querySelector<HTMLElement>(".site-tabs .tab.on");
+    const bar = on?.parentElement;
+    if (on && bar) bar.scrollLeft = on.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2;
+  }, [path]);
+
   const guard = (e: MouseEvent, href: string) => {
     if (href === path && !document.body.hasAttribute(DIRTY_ATTR)) return;
     if (document.body.hasAttribute(DIRTY_ATTR) && !window.confirm("다른 탭으로 가면 지금 만들던 콘텐츠가 사라져요. 이동할까요?")) {

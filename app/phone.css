@@ -1,0 +1,45 @@
+/*
+ * 폰 화면 다듬기 (새 디자인 v2, 폭 640px 이하) — 여러 화면에 걸친 폰 규칙은 여기에 모은다.
+ * 넘치는 줄은 두 줄로 꺾지 않고 옆으로 밀어 보고, 손가락으로 누르는 것은 높이 36px 이상으로 둔다.
+ */
+@media (max-width: 640px) {
+  /* 메뉴: 늘 한 줄. 화면을 가리지 않게 조금 낮게 */
+  [data-design="v2"] .site-tabs { position: relative; flex-wrap: nowrap; gap: 0; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  [data-design="v2"] .site-tabs::-webkit-scrollbar { display: none; }
+  [data-design="v2"] .site-tabs .tab { flex: 1 0 auto; padding: 10px 9px; font-size: 0.86rem; letter-spacing: -0.02em; }
+  [data-design="v2"] .site-header .mode-switch { padding: 3px; }
+  [data-design="v2"] .site-header .mode-btn { min-height: 38px; padding-block: 6px; }
+
+  /* 아이폰은 16px 보다 작은 입력칸을 누르면 화면이 저절로 커진다 */
+  [data-design="v2"] body :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), textarea, select):not(#_) { font-size: 16px; }
+
+  /* 고르는 단추 묶음: 글자가 꺾이지 않게 */
+  [data-design="v2"] .seg button { white-space: nowrap; }
+  [data-design="v2"] .hot-filters .seg button { flex: 1 1 auto; padding-inline: 6px; font-size: 0.86rem; letter-spacing: -0.03em; }
+  [data-design="v2"] .btn { word-break: keep-all; }
+
+  /* 옆으로 밀어 보는 줄: 카테고리, 영상 템플릿 */
+  [data-design="v2"] :is(.hot-cats, .vt-presets) { flex-wrap: nowrap; overflow-x: auto; margin-inline: -16px; padding: 4px 16px 8px; scrollbar-width: none; scroll-padding-inline: 16px; scroll-snap-type: x proximity; }
+  [data-design="v2"] :is(.hot-cats, .vt-presets)::-webkit-scrollbar { display: none; }
+  [data-design="v2"] :is(.hot-cats, .vt-presets) > * { flex: none; scroll-snap-align: start; }
+  [data-design="v2"] .vt-presets { display: flex; margin-bottom: 14px; }
+  [data-design="v2"] .vt-preset { width: 104px; }
+
+  /* 목소리·페르소나 줄: 바꾸기는 오른쪽 끝에 */
+  [data-design="v2"] .vv-now { flex-wrap: nowrap; }
+  [data-design="v2"] .vv-now > span { flex: 1; min-width: 0; line-height: 1.4; }
+  [data-design="v2"] :is(.vv-now, .vd-personas .vv-now) > :is(a, .link-btn) { flex: none; display: inline-flex; align-items: center; min-height: 36px; padding: 0 13px; border: 1px solid var(--line-strong); border-radius: 99px; background: var(--surface); font-size: 0.86rem; text-decoration: none; animation: none; }
+  [data-design="v2"] .vv-now .vv-what { display: none; }
+
+  [data-design="v2"] .seg-wrap { display: grid; grid-template-columns: repeat(3, 1fr); }
+
+  /* 작아서 누르기 힘들던 것들 */
+  [data-design="v2"] .bio-move button { width: 40px; height: 34px; font-size: 0.8rem; }
+  [data-design="v2"] .adm-copy { order: 1; flex: 1 1 100%; }
+  [data-design="v2"] .bio-kind { font-size: 0.78rem; }
+  [data-design="v2"] :is(.strip-head a, .link-btn.small, .adm-admin-link) { min-height: 36px; display: inline-flex; align-items: center; }
+  [data-design="v2"] summary { padding-block: 8px; }
+  [data-design="v2"] .vp-item small { font-size: 0.8rem; line-height: 1.45; }
+  [data-design="v2"] .hero-lead { text-wrap: pretty; word-break: keep-all; }
+}
+[data-design="v2"] .notice a:not(.btn) { color: var(--primary); font-weight: 700; }

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import "./design-v2.css";
 import "./motion.css";
+import "./phone.css";
 import { DESIGN } from "@/lib/design";
 import { jua, logoFont, pretendard, pretendardUi } from "@/lib/fonts";
 import Brand from "@/components/Brand";
@@ -41,6 +42,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <div className="site-header-inner">
             <Brand />
             <div className="header-right">
+              <DonBot demo={!AUTH_ENABLED && isMockMode()} />
               <AccountButton />
               <ThemeToggle />
             </div>
@@ -51,7 +53,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </header>
         {children}
         {DESIGN === "v2" && <ClickFx />}
-        <DonBot demo={!AUTH_ENABLED && isMockMode()} />
       </body>
     </html>
   );

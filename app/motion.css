@@ -67,7 +67,7 @@
     [data-design="v2"] :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), textarea, select):hover:not(:focus, :disabled) { border-color: rgba(var(--glow), 0.55); }
 
     /* 돈어시: 올리면 손 흔들듯 까딱 */
-    [data-design="v2"] .bot-fab:hover { transform: translateY(-4px) scale(1.06); box-shadow: 0 16px 34px rgba(var(--glow), 0.5); }
+    [data-design="v2"] .bot-fab:hover { translate: 0 -2px; box-shadow: 0 8px 22px rgba(var(--glow), 0.5); }
     [data-design="v2"] .bot-fab:hover img { animation: fx-wave 0.8s ease-in-out; }
   }
 
@@ -81,7 +81,7 @@
 
   /* 펼쳐지는 것들은 아래에서 스르륵 */
   [data-design="v2"] :is(details[open] > :not(summary), .vp-picker, .bot-msg, .bot-links, .notice) { animation: fx-rise 0.45s var(--glide) backwards; }
-  [data-design="v2"] .bot-box { transform-origin: 100% 100%; animation: fx-pop 0.4s var(--spring); }
+  [data-design="v2"] .bot-box { transform-origin: 85% 0; animation: fx-pop 0.4s var(--spring); }
   [data-design="v2"] .vp-cards .vp-card { animation: fx-rise 0.5s var(--glide) backwards; }
   [data-design="v2"] .vp-cards .vp-card:nth-child(2) { animation-delay: 0.04s; }
   [data-design="v2"] .vp-cards .vp-card:nth-child(3) { animation-delay: 0.08s; }
@@ -89,7 +89,7 @@
 }
 
 @keyframes fx-rise { from { opacity: 0; translate: 0 12px; } }
-@keyframes fx-pop { from { opacity: 0; scale: 0.86; translate: 0 16px; } }
+@keyframes fx-pop { from { opacity: 0; scale: 0.86; translate: 0 -12px; } }
 @keyframes fx-line { from { background-size: 0 1.5px; } }
 @keyframes fx-brush { 35% { rotate: -16deg; translate: -2px 2px; } 70% { rotate: 8deg; } }
 @keyframes fx-wave { 25% { rotate: -9deg; } 55% { rotate: 8deg; } 80% { rotate: -4deg; } }
