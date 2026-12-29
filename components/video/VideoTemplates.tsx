@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import FontPicker from "@/components/FontPicker";
 import Heart from "@/components/Heart";
+import { VIDEO_EVENT } from "@/lib/video-sync";
 import { loadFonts, snapWeight } from "@/lib/webfonts";
 import {
   AD_OFF_NOTICE,
@@ -93,14 +94,20 @@ export default function VideoTemplates() {
   const shots = useRef<Record<string, HTMLCanvasElement | null>>({});
 
   useEffect(() => {
-    setList(allVideoTemplates());
-    setActiveId(loadActiveVideoTemplate().id);
-    setFav(loadVideoFavs());
-    setAdState(loadAd());
-    const w = loadWatermark();
-    setWmText(w.text);
-    setLogo(w.logo);
+    const load = () => {
+      setList(allVideoTemplates());
+      setActiveId(loadActiveVideoTemplate().id);
+      setFav(loadVideoFavs());
+      setAdState(loadAd());
+      const w = loadWatermark();
+      setWmText(w.text);
+      setLogo(w.logo);
+    };
+    load();
     prefillWatermark().then((t) => t && setWmText(t));
+    // 로그인 계정에서 받아 오면 다시 읽는다
+    window.addEventListener(VIDEO_EVENT, load);
+    return () => window.removeEventListener(VIDEO_EVENT, load);
   }, []);
 
   useEffect(() => {

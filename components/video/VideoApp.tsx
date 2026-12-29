@@ -1,5 +1,6 @@
 "use client";
 
+import { VIDEO_EVENT } from "@/lib/video-sync";
 import { speakOwn } from "@/lib/video/own-voice";
 import Link from "next/link";
 import StudioHero from "@/components/studio/StudioHero";
@@ -200,11 +201,17 @@ export default function VideoApp() {
       return n;
     });
   useEffect(() => {
-    setAdState(loadAd());
-    setTpls(allVideoTemplates());
-    setTplId(loadActiveVideoTemplate().id);
-    setWmText(loadWatermark().text);
+    const load = () => {
+      setAdState(loadAd());
+      setTpls(allVideoTemplates());
+      setTplId(loadActiveVideoTemplate().id);
+      setWmText(loadWatermark().text);
+    };
+    load();
     prefillWatermark().then((t) => t && setWmText(t));
+    // 로그인 계정에서 받아 오면 다시 읽는다
+    window.addEventListener(VIDEO_EVENT, load);
+    return () => window.removeEventListener(VIDEO_EVENT, load);
   }, []);
 
   useEffect(() => {
