@@ -127,3 +127,11 @@ a.strip-card:focus-visible { outline: 3px solid var(--primary); outline-offset: 
 [data-design="v2"] .bio-kind, [data-design="v2"] .bio-badge { font-size: 0.76rem; }
 [data-design="v2"] .vd-more :is(input:not([type="checkbox"], [type="radio"], [type="range"]), select) { font-family: inherit; font-size: 1rem; }
 @media (min-width: 1100px) { [data-design="v2"] .hot-cats { gap: 5px; } [data-design="v2"] .hot-cat { padding-inline: 9px; font-size: 0.84rem; letter-spacing: -0.03em; } }
+/* 폰 첫 화면: 영상 쪽도 사진 쪽 캐릭터와 얼굴 크기·자리를 맞춘다 (그림 속 사람이 작아서 키우고, 넘치는 아랫부분은 입력칸 뒤로) */
+[data-design="v2"] .hero-short { display: none; }
+@media (max-width: 640px) {
+  [data-design="v2"] .hero-long { display: none; }
+  [data-design="v2"] .hero-short { display: block; }
+  [data-design="v2"] .hero-video .hero-art { justify-self: end; max-width: none; width: 128%; margin: 0 -6% -34px 0; }
+  [data-design="v2"] .hero-video .hero-form { position: relative; z-index: 1; }
+}
