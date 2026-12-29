@@ -10,11 +10,13 @@ import { useSearchParams } from "next/navigation";
 import { DIRTY_ATTR } from "@/components/SiteNav";
 import { analyzeVideo, loadVideo, postJson, textCoverage, type Box, type Overlay } from "@/lib/shortform/client";
 import { STALL_SEC, checkSilence, decodeClips, grabFrames, renderEdited, renderVideo } from "@/lib/video/render";
-import type { SceneReview } from "@/lib/video/writer";
 import { concatVideos, sourceThumb } from "@/lib/video/concat";
 import { MESS_MAX, MESS_OK, canClean, cleanVideo, sourceMess, type OverlayFinder } from "@/lib/video/clean";
 import { breakKorean } from "@/lib/video/kbreak";
-import { flashCuts, planCuts, repeatedCuts, sceneWindows, type Cut } from "@/lib/video/shots";
+import { fitLines, lineCuts, reviewCuts, type Fitted } from "@/lib/video/fit";
+import { FOOTAGE_ENOUGH, FOOTAGE_MIN, SAME_MIN, footageSpeed, rangeSec, shotTimes, type Range } from "@/lib/video/usable";
+import { usableRanges } from "@/lib/video/usable-scan";
+import { flashCuts, planCuts, repeatedCuts, type Cut } from "@/lib/video/shots";
 import { sceneBreaks } from "@/lib/video/scenes";
 import { dmFor, pinnedFor } from "@/lib/video/post";
 import { BREATH, DEFAULT_SPEED, DEFAULT_VSPEED, VSPEEDS, ctaPlayedFull, forSpeech, layout, louder, trimBreaths } from "@/lib/video/voice";
@@ -93,10 +95,12 @@ type Options = { keyword: string; voice: string; narration: boolean; ad: boolean
 const DEFAULT_OPT: Options = { keyword: "나도", voice: DEFAULT_VOICE, narration: true, ad: true, autoPick: true, clean: true, speed: DEFAULT_SPEED, style: "basic", vspeed: DEFAULT_VSPEED, speedV: SPEED_V, cn: false, keepSound: true };
 /** 자동으로 고르는 소스 수 */
 const AUTO_PICK = 4; // 소스 3~4개면 영상 하나 충분 (캡컷 자동컷 경험)
+/** 쓸 수 있는 컷이 짧은 소스가 많을 때는 이만큼까지 */
+const MAX_PICK = 6;
 /** 박힌 글자가 이보다 많으면(화면 넓이×시간 비율) '글자 많은 영상'으로 보고 뒤로 보낸다 */
 
 /** 소스 찾기에서 넣은 영상 하나 */
-type Src = { id: string; src: string; name: string; thumb: string; duration: number; text?: number; mess?: number; size?: string };
+type Src = { id: string; src: string; name: string; thumb: string; duration: number; text?: number; mess?: number; size?: string; /** 쓸 수 있는 컷 구간 (같은 제품·깨끗한 화면만) */ use?: Range[] };
 
 /**
  * 페르소나별 대본 중 장면과 가장 잘 맞는 순 (타임투 방식) — 같은 장면 반복 없이 컷을 미리 짜 보고,
@@ -155,7 +159,7 @@ type Made = {
   /** 굽고 나서 자동 검사 — 말 사이 0.15초 넘는 빈 곳, 길이, 댓글 안내가 끝까지 읽혔는지 */
   check?: { gaps: number; length: number; ctaFull: boolean; cuts: number; subs: number; repeats: number; flash?: number; stalled?: boolean } | null;
   /** 굽고 나서 AI 장면 점수 — 평균(1~5), 낮은 장면 수, 바꾼 장면 수 */
-  review?: { avg: number; low: number; swapped: number } | null;
+  review?: Fitted | null;
   frames?: { t: number; dataUrl: string }[];
   /** 원본 소리 + 자막만으로 만든 영상 */
   quiet?: boolean;
@@ -313,7 +317,7 @@ export default function VideoApp() {
     return { audio, quiet: !!audio && (await isQuiet(audio, caption)) };
   };
   /** 말 없는 영상의 완성 길이 — 원본 한 편이면 그대로, 소스를 이었으면 원본 소리와 소스 화면 중 짧은 쪽 */
-  const quietTotal = (duration: number, single: boolean) => (single ? Math.max(1, duration - 0.15) /* 끝에 닿아 첫 장면으로 돌아가지 않게 */ : Math.min(sound.current.audio?.duration ?? duration, duration / vsp()));
+  const quietTotal = (duration: number, single: boolean) => (single ? Math.max(1, duration - 0.15) /* 끝에 닿아 첫 장면으로 돌아가지 않게 */ : Math.min(sound.current.audio?.duration ?? duration, duration / footageSpeed(duration, vsp())));
   const make = async (
     link = url,
     again?: { src: string; plan: VideoPlan; boxes: Box[]; duration: number; frames?: { t: number; dataUrl: string }[]; /** 이용자가 고친 자막 시간을 그대로 */ timed?: boolean },
@@ -337,7 +341,9 @@ export default function VideoApp() {
     const doClean = !!fromSources && !again && opt.clean !== false && (await canClean());
     // 주소 하나·직접 올린 영상('원본 영상 그대로 각색하기')도 원본 글자를 지운다 — 안 지우면 상단 카피가 원본 제목과 겹친다
     const cleanOne = !fromSources && !again && !redo && opt.clean !== false && (await canClean());
-    const multi = !!fromSources && fromSources.length > 1;
+    /** 소스마다 쓸 구간 — 자동으로 고른 소스만 있다 */
+    const uses = fromSources?.map((x) => x.use);
+    const multi = !!fromSources && (fromSources.length > 1 || (!doClean && !!uses?.[0]));
     const first: StepKey = doClean ? "clean" : multi ? "join" : "analyze";
     if (cont?.continued && fromSources) {
       // 자동 소스 찾기에서 이어서 — 앞 단계(가져오기~받기)는 이미 끝났다
@@ -360,12 +366,15 @@ export default function VideoApp() {
       prog.set(k, "run");
     };
     let caption = again ? (made?.caption ?? "") : "";
+    /** 이번에 쓸 소스 화면 빠르기 — 소스가 짧으면 늦춘다 */
+    let pace = vsp();
     try {
       let src: string, plan: VideoPlan, boxes: Box[], duration: number;
       /** 장면 후보 사진 (시각 + 작은 사진) — 굽고 나서 장면 점수·바꾸기에 쓴다 */
       let cands: { t: number; dataUrl: string }[] = again?.frames ?? [];
       if (again) {
         ({ src, plan, boxes, duration } = again);
+        if (!single) pace = footageSpeed(duration, pace);
       } else {
         if (made) URL.revokeObjectURL(made.url);
         setMade(null);
@@ -374,21 +383,27 @@ export default function VideoApp() {
           caption = redo.caption;
         } else if (fromSources) {
           let srcs = fromSources.map((x) => x.src);
+          let keep = uses;
           if (doClean) {
             // 소스마다 쓰는 길이만큼만 지운다 (이어 붙일 때 그 앞부분만 쓰니까)
             const per = Math.min(cont?.perSec ?? 90, cont?.maxSec ?? 90) + 0.3;
             const cleaned: string[] = [];
+            let sec = 0;
             for (let k = 0; k < srcs.length; k++) {
-              const r = await cleanVideo(srcs[k], per, (f, note) => prog.tick("clean", (k + f) / srcs.length, `${note}${srcs.length > 1 ? ` (영상 ${k + 1}/${srcs.length})` : ""}`), { findOverlays });
+              const r = await cleanVideo(srcs[k], uses?.[k] ? rangeSec(uses[k]!) + 0.3 : per, (f, note) => prog.tick("clean", (k + f) / srcs.length, `${note}${srcs.length > 1 ? ` (영상 ${k + 1}/${srcs.length})` : ""}`), { findOverlays, keep: uses?.[k] });
+              if (!r.frames) continue; // 지울 자리가 너무 넓은 소스는 뺀다
               cleaned.push(r.src);
+              sec += r.frames / 30;
               console.info("[clean]", k, `${r.frames}프레임`, `${r.seconds.toFixed(1)}초`);
             }
+            if (!cleaned.length || (cont?.continued && sec < FOOTAGE_MIN * 0.8)) throw new Error("큰 글자를 뺀 깨끗한 화면이 너무 짧게 남았어요. 지운 자국이 심한 영상이 될 것 같아 멈췄어요. '소스 직접 고르기'에서 다른 영상을 골라 주세요.");
             srcs = cleaned;
+            keep = undefined;
             prog.set("clean", "done");
             if (multi) go("join");
           }
           if (multi) {
-            src = await concatVideos(srcs, cont?.maxSec ?? 90, (f) => prog.tick("join", f), cont?.perSec);
+            src = await concatVideos(srcs, cont?.maxSec ?? 90, (f) => prog.tick("join", f), cont?.perSec, keep);
             prog.set("join", "done");
           } else src = srcs[0];
           caption = cont?.caption ?? ref?.caption ?? "";
@@ -417,11 +432,18 @@ export default function VideoApp() {
         }
         const v = await loadVideo(src);
         duration = v.duration;
+        if (!single) pace = footageSpeed(duration, pace);
         if (duration > 90) throw new Error("90초가 넘는 영상은 못 만들어요.");
         const a = await analyzeVideo(v, (f) => prog.tick("analyze", f));
-        cands = a.frames.map((f) => ({ t: f.t, dataUrl: f.small }));
+
         // AI 로 이미 지운 영상은 예전 '글자 자리 흐리게 가리기'를 하지 않는다 — 멀쩡한 모서리를 글자로 잘못 보고 얼룩을 만들었다
         boxes = redo ? redo.boxes : doClean || cleanOne ? [] : a.boxes;
+        cands = a.frames.map((f) => ({ t: f.t, dataUrl: f.small }));
+        // 컷마다 한 장씩 보여 줘야 대본이 실제 장면을 보고 써진다 (고르게 10장만 보내면 안 본 컷이 자막 밑에 깔렸다)
+        if (opt.narration && !(quiet && single) && !boxes.length) {
+          const times = shotTimes(await sceneBreaks(src), duration);
+          if (times.length >= 4) cands = (await grabFrames(src, times, 360)).map((dataUrl, k) => ({ t: times[k], dataUrl }));
+        }
         prog.set("analyze", "done");
 
         go("script");
@@ -433,8 +455,8 @@ export default function VideoApp() {
         const res = await postJson<{ plans: VideoPlan[] }>("/api/video/plan", {
           personas,
           speed: opt.speed,
-          vspeed: vsp(),
-          frames: a.frames.map((f) => ({ t: f.t, dataUrl: f.small })),
+          vspeed: pace,
+          frames: cands,
           caption,
           keyword: opt.keyword.trim(),
           // 자막은 무조건 한 줄 — 고른 템플릿 글자 크기로 한 줄에 들어가는 글자 수를 계산해 AI 에게 알려 준다
@@ -457,22 +479,40 @@ export default function VideoApp() {
       // 목소리를 끄고 만들면 자막은 읽는 속도에 맞춰 보여 준다
       let lines = opt.narration ? plan.lines : readableLines(plan.lines, duration);
       /** 컷 편집 (목소리를 켰을 때) — 자막 1줄 = 목소리 1조각 = 화면 1컷, 빈 곳 없이 이어 붙임 */
-      let edit: { cuts: { at: number; from: number; dur: number }[]; total: number; ctaAt: number; allowed?: [number, number][]; speed: number } | null = null;
+      let edit: { cuts: Cut[]; total: number; ctaAt: number; speed: number } | null = null;
       /** 소스 안에서 장면이 바뀌는 시각들 — 컷이 그 경계에 걸려 다른 장면이 번쩍이지 않게 */
       let breaks: number[] = [];
+      /** 목소리·굽기 전에 자막과 화면을 맞춘다. 이용자가 고친 자막은 건드리지 않는다. 심사가 안 되면 그대로 */
+      const fit = async (ls: { text: string; scene: number }[], step: StepKey) => {
+        if (again || !ls.length || !cands.length) return ls;
+        const st = loadActiveVideoTemplate().sub;
+        const m = measurerFor(st);
+        const w = lineMaxW(st);
+        try {
+          return await fitLines({ src, lines: ls, cta: plan.cta, dur: duration, breaks: await sceneBreaks(src), cands, speed: opt.speed || DEFAULT_SPEED, vspeed: pace, maxChars: lineChars(), oneLine: (t) => breakKorean(t, m, w, lineChars()).length === 1, tick: (note) => prog.tick(step, 0.02, note) });
+        } catch (e) {
+          console.warn("[자막 맞춤]", e);
+          return ls;
+        }
+      };
       if (quiet) {
         // 말 없는 영상 — 원본 소리를 깔고 자막만. 원본 한 편이면 화면도 원본 그대로 흘러 소리와 맞는다
         const total = quietTotal(duration, single);
         const ctaAt = Math.max(0.5, total - CTA_SECONDS);
+        if (!single) {
+          go("script");
+          const f = await fit(plan.lines.map((l) => ({ text: l.text, scene: l.scene ?? l.start })), "script");
+          plan = { ...plan, lines: plan.lines.map((l, i) => ({ ...l, ...f[i] })) };
+          prog.set("script", "done");
+        }
         lines = again?.timed ? plan.lines.filter((l) => l.start < ctaAt).map((l) => ({ ...l, end: Math.min(l.end, ctaAt) })) : quietTimes(plan.lines, total, single);
         if (single) edit = { cuts: [{ at: 0, from: 0, dur: total }], total, ctaAt, speed: 1 };
         else {
           breaks = await sceneBreaks(src);
           const starts = [...lines.map((l, i) => (i ? l.start : 0)), ctaAt];
           const wants = [...lines.map((l) => l.scene ?? l.start), lines[0]?.scene ?? 0];
-          const allowed = sceneWindows(wants, duration, 1.5, 5 * vsp());
-          const cuts = planCuts(wants, starts.map((s, i) => ((starts[i + 1] ?? total) - s) * vsp()), starts, duration, { allowed, reuseLast: true, breaks });
-          edit = { cuts, total, ctaAt, allowed, speed: vsp() };
+          const cuts = lineCuts(wants, starts.map((s, i) => ((starts[i + 1] ?? total) - s) * pace), starts, duration, breaks, pace);
+          edit = { cuts, total, ctaAt, speed: pace };
         }
         narration = { lines: [...lines, { text: plan.cta, start: ctaAt, end: total }], clips: [cutSound(sound.current.audio!, total)], at: [0] };
       } else if (opt.narration) {
@@ -482,11 +522,11 @@ export default function VideoApp() {
         const subSt = loadActiveVideoTemplate().sub;
         const meas = measurerFor(subSt);
         const mw = lineMaxW(subSt);
-        const parts = plan.lines.flatMap((l) => {
+        const parts = await fit(plan.lines.flatMap((l) => {
           const ps = breakKorean(l.text, meas, mw, lineChars());
           const span = Math.max(0.8, l.end - l.start);
           return ps.map((text, j) => ({ text, scene: (l.scene ?? l.start) + (j * Math.min(1.5, span)) / Math.max(1, ps.length) }));
-        });
+        }), "voice");
         // ② 이어지는 줄은 한 문장으로 묶어 통째로 읽는다 (줄마다 따로 읽으면 말이 뚝뚝 끊긴다). 마지막은 댓글 안내 — 따로 한 문장
         const spoken = parts.map((p) => forSpeech(p.text));
         const sents = groupLines(spoken);
@@ -514,10 +554,8 @@ export default function VideoApp() {
           // ⑤ 컷: 줄마다 AI 가 고른 장면, 같은 장면 반복 없이. 댓글 안내 컷은 첫 줄(후킹) 장면 근처 = 제품이 잘 보이는 곳
           const durs = starts.map((st, i) => (starts[i + 1] ?? total) - st);
           // 소스는 영상 빠르기(기본 1.2배)로 재생 — 한 컷이 쓰는 소스 길이 = 화면 길이 × 빠르기
-          // 쓸 수 있는 구간 = AI 가 줄마다 고른 '그 제품' 장면 근처만 (소스 끝의 다른 제품 화면으로 밀려나지 않게)
-          const allowed = sceneWindows(parts.map((p) => p.scene), duration, 1.5, 5 * vsp());
-          const cuts = planCuts([...parts.map((p) => p.scene), parts[0]?.scene ?? 0], durs.map((d) => d * vsp()), starts, duration, { allowed, reuseLast: true, breaks });
-          edit = { cuts, total, ctaAt, allowed, speed: vsp() };
+          const cuts = lineCuts([...parts.map((p) => p.scene), parts[0]?.scene ?? 0], durs.map((d) => d * pace), starts, duration, breaks, pace);
+          edit = { cuts, total, ctaAt, speed: pace };
           narration = { lines: [...lines, { text: plan.cta, start: ctaAt, end: total }], clips, at: lay.map((x) => x.start) };
         }
         prog.set("voice", "done");
@@ -548,36 +586,19 @@ export default function VideoApp() {
         }
         return { ...r, check: ck };
       };
-      let baked = await bake(edit?.cuts);
-      // 굽고 나서 장면 점수 (말과 맞는지·화질·흐름 1~5) — 낮은 장면은 후보 중에서 바꿔 한 번 더 굽는다
+      // 굽기 전에 실제로 나갈 컷을 심사 (말과 맞는지·화질·흐름 1~5) — 낮은 컷은 나아질 때만 바꾼다
       let review: Made["review"] = null;
       if (narration && edit && cands.length && !(quiet && single)) {
         try {
-          prog.tick("render", 1, "완성본 장면을 AI 가 하나씩 점수 매기는 중");
-          const shots = await grabFrames(baked.blob, edit.cuts.map((c) => c.at + c.dur / vsp() / 2));
-          const { scenes } = await postJson<{ scenes: SceneReview }>("/api/video/review", {
-            cuts: shots.map((dataUrl, k) => ({ n: k + 1, text: narration!.lines[k]?.text ?? "", dataUrl })),
-            candidates: cands,
-          });
-          const avg = scenes.length ? scenes.reduce((m, x) => m + (x.match + x.quality + x.flow) / 3, 0) / scenes.length : 0;
-          const low = scenes.filter((x) => Math.min(x.match, x.quality, x.flow) <= 2 && x.swap >= 0 && x.n >= 1 && x.n <= edit!.cuts.length);
-          review = { avg: Math.round(avg * 10) / 10, low: low.length, swapped: 0 };
-          if (low.length) {
-            const wants = edit.cuts.map((c) => c.from);
-            for (const x of low) wants[x.n - 1] = x.swap;
-            // 바꿀 장면(심사가 고른 후보)은 쓸 수 있는 구간에 더해 준다
-            const allowed = edit.allowed ? [...edit.allowed, ...sceneWindows(low.map((x) => x.swap), duration, 1.5, 5 * vsp())] : undefined;
-            const cuts = planCuts(wants, edit.cuts.map((c) => c.dur), edit.cuts.map((c) => c.at), duration, { allowed, reuseLast: true, breaks });
-            prog.set("render", "run");
-            prog.tick("render", 0, `점수 낮은 장면 ${low.length}개를 바꿔 다시 굽는 중`);
-            baked = await bake(cuts);
-            edit = { ...edit, cuts };
-            review.swapped = low.length;
-          }
+          prog.tick("render", 0, "굽기 전에 컷마다 말과 화면이 맞는지 보는 중");
+          const r = await reviewCuts({ src, cuts: edit.cuts, texts: narration.lines.map((l) => l.text), dur: duration, breaks, cands, vspeed: pace });
+          edit = { ...edit, cuts: r.cuts };
+          review = r.review;
         } catch (e) {
           console.warn("[review]", e);
         }
       }
+      let baked = await bake(edit?.cuts);
       // 화면이 멈췄거나(탭 전환·화면 꺼짐) 댓글 안내가 잘렸으면 한 번 더 굽는다 — 탭이 보일 때까지 기다렸다가
       if (narration && edit && baked.check && (baked.check.stalled || !baked.check.ctaFull)) {
         prog.set("render", "run");
@@ -716,11 +737,20 @@ export default function VideoApp() {
       go("terms");
       const step = Math.max(1, Math.floor(a.frames.length / 8));
       const t = await postJson<SearchTerms>("/api/video/terms", { frames: a.frames.filter((_, i) => i % step === 0).slice(0, 8).map((f) => ({ t: f.t, dataUrl: f.small })), caption });
+      if (t.notProduct) {
+        // 파는 물건이 없는 영상 — 배경에 보이는 물건을 제품으로 지어내지 않고 여기서 멈춘다 (운영 12/29: 떡국 레시피가 라면 냄비 광고가 됨)
+        URL.revokeObjectURL(refSrc);
+        setError(`이 영상은 물건을 소개하는 영상이 아니라 '${t.notProduct}' 영상이에요. 그대로 만들면 엉뚱한 제품 광고가 되어서 멈췄어요. 물건을 소개하는 다른 영상 주소를 넣어 주세요.`);
+        setMode("home");
+        setShowProg(false);
+        setRunning(false);
+        window.scrollTo({ top: 0 });
+        return;
+      }
       setTerms(t);
       setRef({ caption });
       if (listening) sound.current = await listening;
       if (sound.current.quiet) prog.set("voice", "skip");
-      URL.revokeObjectURL(refSrc);
       prog.set("terms", "done");
 
       // 틱톡 검색 — 검색 하나씩 불러서 실제로 몇 번째인지 보여 준다
@@ -780,7 +810,11 @@ export default function VideoApp() {
         .slice(0, 26);
       type Cand = Src & { mess: number; moving: boolean; sheet: string; same: number };
       const pool: Cand[] = [];
-      let got: Src[] = [];
+      const got: Src[] = [];
+      const seenPics: Uint8ClampedArray[] = [];
+      const looked = new Set<string>();
+      let failed: Error | null = null;
+      const footage = () => got.reduce((n, x) => n + rangeSec(x.use ?? []), 0);
       const BATCH = 3; // 세 개씩 같이 받는다
       const near = Math.max(1, Math.floor(a.frames.length / 4));
       const ref = a.frames.filter((_, i) => i % near === 0).slice(0, 4).map((f) => f.small);
@@ -799,23 +833,47 @@ export default function VideoApp() {
         }
         if (fresh.length) {
           prog.tick("download", 0.92, "원본과 같은 제품인지 확인하는 중");
-          const { same } = await postJson<{ same: number[] }>("/api/video/match", { product: t.product, ref, sheets: fresh.map((x) => x.sheet) }).catch(() => ({ same: [] as number[] }));
-          fresh.forEach((x, i) => (x.same = same[i] ?? 3));
+          // 확인을 못 했으면 통과시키지 않는다 — 한 번 더 해 보고 안 되면 이유를 보여 준다
+          const ask = () => postJson<{ same: number[] }>("/api/video/match", { product: t.product, ref, sheets: fresh.map((x) => x.sheet) });
+          const { same } = await ask().catch(ask);
+          fresh.forEach((x, i) => (x.same = same[i] ?? 0));
           pool.push(...fresh);
           console.info("[소스]", fresh.map((x) => `${x.name.slice(0, 30)} 지저분 ${x.mess.toFixed(3)}${x.moving ? " 떠다니는 워터마크" : ""} 같은제품 ${x.same}`));
         }
-        const good = pool.filter((x) => x.same >= 3 && x.mess <= MESS_OK).sort((x, y) => y.same - x.same || x.mess - y.mess);
-        const soso = pool.filter((x) => x.same >= 3 && x.mess > MESS_OK && x.mess <= MESS_MAX).sort((x, y) => x.mess - y.mess);
-        const enough = () => got.length >= 2 && got.reduce((n, x) => n + x.duration, 0) >= 25;
-        got = good.slice(0, AUTO_PICK);
-        if (enough()) break;
-        if (to < tries.length) continue; // 글자 있는 영상을 섞기 전에 더 찾아본다
-        while (soso.length && got.length < AUTO_PICK && !enough()) got.push(soso.shift()!);
+        // 같은 제품 영상도 컷마다 다시 본다: 검은 화면·전환 효과·사진·공장·큰 글자·다른 제품 컷은 빼고 쓸 구간만 모은다
+        const list = pool.filter((x) => x.same >= SAME_MIN && !x.moving && x.mess <= MESS_MAX && !looked.has(x.id)).sort((x, y) => Number(x.mess > MESS_OK) - Number(y.mess > MESS_OK) || y.same - x.same || x.mess - y.mess);
+        for (const [i, x] of list.entries()) {
+          if (got.length >= MAX_PICK || (got.length >= 2 && footage() >= FOOTAGE_ENOUGH)) break;
+          prog.tick("download", 0.93, `쓸 수 있는 장면 고르는 중 ${i + 1}/${list.length} (지금까지 ${Math.round(footage())}초)`);
+          looked.add(x.id);
+          try {
+            const use = await usableRanges(x.src, { product: t.product, ref, detect: canMess, maxSec: 20, seen: seenPics });
+            if (rangeSec(use) >= 1.5) got.push({ ...x, use });
+          } catch (e) {
+            failed = e as Error;
+          }
+        }
+        if (footage() >= FOOTAGE_ENOUGH * 0.7) break;
       }
+      // 같은 제품 장면이 모자라면 비슷한 다른 제품을 섞지 않고, 원본 릴스에서 글자 없는 컷을 보탠다
+      if (footage() < FOOTAGE_ENOUGH * 0.7) {
+        prog.tick("download", 0.97, "장면이 모자라 원본 영상에서 깨끗한 컷을 찾는 중");
+        try {
+          const use = await usableRanges(refSrc, { product: t.product, ref, detect: canMess, maxSec: FOOTAGE_ENOUGH - footage(), seen: seenPics });
+          if (rangeSec(use) >= 1.5) {
+            const { thumb, duration } = await sourceThumb(refSrc);
+            got.push({ id: `ref-${Date.now()}`, src: refSrc, name: "원본 릴스", thumb, duration, use });
+          }
+        } catch (e) {
+          failed = e as Error;
+        }
+      }
+      if (!got.some((g) => g.src === refSrc)) URL.revokeObjectURL(refSrc);
+      if (!got.length && failed) throw failed;
       if (!pool.length) throw new Error("찾은 영상을 받지 못했어요.");
       // 쓸 만한 게 없으면 뭉개진 영상을 끝까지 만들지 말고 여기서 멈춰 직접 고르게 한다
-      const none = !got.length;
-      if (none) got.push(...[...pool].sort((x, y) => Number(x.moving) - Number(y.moving) || y.same - x.same || x.mess - y.mess).slice(0, AUTO_PICK));
+      const none = footage() < FOOTAGE_MIN;
+      if (none) got.push(...pool.filter((x) => !got.some((g) => g.id === x.id)).sort((x, y) => Number(x.moving) - Number(y.moving) || y.same - x.same || x.mess - y.mess).slice(0, Math.max(0, AUTO_PICK - got.length)));
       pool.filter((x) => !got.some((g) => g.id === x.id)).forEach((x) => URL.revokeObjectURL(x.src));
       if (!got.length) throw new Error("찾은 영상을 받지 못했어요.");
       prog.set("download", "done");
@@ -824,7 +882,7 @@ export default function VideoApp() {
       setPicked(got.map((x) => x.id));
 
       if (!opt.autoPick || none) {
-        if (none) setError("같은 제품을 깨끗하게 찍은 영상을 찾지 못했어요. 그대로 만들면 지운 자국이 심해서 멈췄어요. 아래에서 다른 영상을 고르거나 직접 올려 주세요. 처음 화면의 '원본 영상 그대로 각색하기'도 쓸 수 있어요.");
+        if (none) setError("원본과 같은 제품을 깨끗하게 찍은 장면이 모자라요. 그대로 만들면 다른 제품이 섞이거나 지운 자국이 심해서 멈췄어요. 아래에서 다른 영상을 고르거나 직접 올려 주세요. 처음 화면의 '원본 영상 그대로 각색하기'도 쓸 수 있어요.");
         // 직접 고르기 — 소스 화면에서 각색하기를 누를 수 있게 '만드는 중' 상태를 풀어 준다
         lastRun.current = "sources";
         setRunning(false);
@@ -836,7 +894,7 @@ export default function VideoApp() {
       setRunning(false);
       // 컷 편집에 쓸 화면은 넉넉히 (목소리가 보통 25~35초, 같은 장면 반복 없게) — 소스마다 고르게, 최대 48초
       const maxSec = Math.min(48, Math.max(30, refDur));
-      await make(target, undefined, got, { perSec: maxSec / got.length, maxSec, caption, continued: true });
+      await make(target, undefined, got, { perSec: maxSec, maxSec, caption, continued: true });
       setMode("sources"); // '소스 바꿔서 다시 만들기'를 누르면 이 소스들로 돌아온다
     } catch (e) {
       prog.set(at, "fail");
@@ -946,12 +1004,14 @@ export default function VideoApp() {
   };
   const startSources = () => {
     if (blockedByGate()) return;
-    const list = picked.map((id) => sources.find((x) => x.id === id)).filter((x): x is Src => !!x);
+    let list = picked.map((id) => sources.find((x) => x.id === id)).filter((x): x is Src => !!x);
     if (!list.length) return setError("각색할 소스를 하나 이상 골라 주세요.");
     lastRun.current = "sources";
+    // 고른 영상의 쓸 구간만으로 모자라면, 직접 고른 뜻을 따라 영상 전체를 쓴다
+    if (list.reduce((n, x) => n + (x.use ? rangeSec(x.use) : x.duration), 0) < FOOTAGE_MIN) list = list.map((x) => ({ ...x, use: undefined }));
     // 틱톡에서 찾은 소스·링크로 넣은 소스가 섞여 있으면 소스마다 고르게 잘라 40초 안으로, 직접 올린 파일만이면 통째로(최대 90초)
     const auto = list.some((x) => x.id.startsWith("tt-") || x.id.startsWith("ln-"));
-    void make(url, undefined, list, auto ? { perSec: 40 / list.length, maxSec: 40, caption: ref?.caption ?? "" } : undefined);
+    void make(url, undefined, list, auto ? { perSec: list.some((x) => x.use) ? 20 : 40 / list.length, maxSec: 40, caption: ref?.caption ?? "" } : undefined);
   };
   // 소스까지 받은 뒤(이어 붙이기~)에 멈췄으면 받은 소스로 다시, 그 전이면 처음부터
   // 결과 화면 '다시 각색하기' — 소스로 만든 거면 같은 소스로 새 대본
@@ -1400,6 +1460,11 @@ export default function VideoApp() {
               자동 검사: {made.quiet ? "원본 소리 ✓" : `말 사이 빈 곳 ${made.check.gaps === 0 ? "없음 ✓" : `${made.check.gaps}곳 ⚠️`}`} · 길이 {made.check.length.toFixed(1)}초 · 댓글 안내 {made.check.ctaFull ? "끝까지 ✓" : "잘림 ⚠️"}{made.check.stalled ? " · 화면 멈춤 ⚠️ (이 탭을 띄워 둔 채 다시 만들어 주세요)" : ""} · 컷 {made.check.cuts}개 = 자막 {made.check.subs}줄{made.check.repeats ? ` · 겹친 장면 ${made.check.repeats}` : " · 같은 장면 반복 없음"}{made.check.flash ? ` · 번쩍이는 장면 ${made.check.flash} ⚠️` : ""}
               {made.review ? ` · 장면 점수 ${made.review.avg}/5${made.review.swapped ? ` (낮은 장면 ${made.review.swapped}개 바꿈)` : ""}` : ""}
             </p>
+          )}
+          {!!made.review && (made.review.left > 0 || made.review.avg < 3.5) && (
+            <div className="notice notice-error" role="alert">
+              <b>{made.review.left > 0 ? `말과 화면이 안 맞는 장면이 ${made.review.left}개 남았어요.` : "장면 점수가 낮아요."}</b> 올리기 전에 꼭 확인해 주세요. 아래 &apos;자막·대본 수정&apos;에서 그 줄을 고치거나, 다른 소스로 다시 만들어 주세요.
+            </div>
           )}
           {error && <div className="notice notice-error" role="alert">{error}</div>}
 

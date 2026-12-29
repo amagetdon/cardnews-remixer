@@ -59,7 +59,7 @@ export const voiceBase = (id: string): number => OWN_VOICES.find((v) => v.id ===
 export const voiceLabel = (id: string) => OWN_VOICES.find((v) => v.id === id)?.label ?? id;
 
 /** 소스 찾기 검색어 (한국어·중국어·영어) */
-export type SearchTerms = { product: string; ko: string[]; zh: string[]; en: string[]; tags?: string[] };
+export type SearchTerms = { product: string; ko: string[]; zh: string[]; en: string[]; tags?: string[]; /** 제품 소개가 아닌 영상이면 무슨 영상인지 (예: 떡국 레시피). 제품 영상이면 없음 */ notProduct?: string };
 
 /** 자동 소스 찾기에서 찾은 영상 하나 (틱톡 공개 영상, tikwm 무료 API) */
 export type FoundVideo = {

@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrayBufferTarget, Muxer } from "mp4-muxer";
+import { SHOT_MIN, SHOT_TEXT_MAX, inRanges, type Range } from "./usable";
 
 /**
  * 원본 글자·워터마크 지우기 — 상용 '자막 지우개'처럼, 설치 없이 브라우저 안에서 무료로.
@@ -282,6 +283,16 @@ function coverFrac(rs: Rect[], W: number, H: number): number {
   return hit / (G * G);
 }
 
+/** 지금 멈춰 있는 화면에서 글자가 덮은 넓이 0~1 (컷 고르기용) */
+export async function textFrac(v: HTMLVideoElement): Promise<number> {
+  const m = await loadDet();
+  const W = 720;
+  const H = Math.round((W * v.videoHeight) / v.videoWidth);
+  const cx = new OffscreenCanvas(W, H).getContext("2d", { willReadFrequently: true })!;
+  cx.drawImage(v, 0, 0, W, H);
+  return coverFrac((await detectText(m, cx.getImageData(0, 0, W, H))).map((b) => b.text), W, H);
+}
+
 type Line = { from: number; to: number; at: (k: number) => { x: number; y: number }; w: number; h: number; hits: number };
 const onLine = (l: Line, k: number, boxes: Rect[], W: number, H: number) => {
   const p = l.at(k);
@@ -459,7 +470,7 @@ export type CleanResult = { src: string; frames: number; boxes: number; seconds:
 /** 원본 장면 사진들 → 편집으로 붙인 그래픽 자리 (0~1000 비율). 서버 AI(이용자 본인 키)로 찾는다 */
 export type OverlayFinder = (frames: { t: number; dataUrl: string }[]) => Promise<{ t: number; boxes: { x: number; y: number; w: number; h: number }[] }[]>;
 
-export async function cleanVideo(src: string, maxSec: number, onProgress: (f: number, note: string) => void, opts: { findOverlays?: OverlayFinder } = {}): Promise<CleanResult> {
+export async function cleanVideo(src: string, maxSec: number, onProgress: (f: number, note: string) => void, opts: { findOverlays?: OverlayFinder; /** 이 구간만 쓰고, 지울 자리가 넓은 곳은 버린다 (다 버려지면 frames 0) */ keep?: Range[] } = {}): Promise<CleanResult> {
   const t0 = performance.now();
   if (!modelsP) onProgress(0, "글자 지우기 AI 준비 중 (처음 한 번 30MB 받기)");
   const m = await loadModels((f) => onProgress(f * 0.05, "글자 지우기 AI 준비 중 (처음 한 번 30MB 받기)"));
@@ -474,7 +485,7 @@ export async function cleanVideo(src: string, maxSec: number, onProgress: (f: nu
     v.onerror = () => reject(new Error("영상을 열지 못했어요."));
   });
   // 쓸 길이보다 넉넉히 훑어서(최대 30초) 깨끗한 구간을 골라 쓴다
-  const dur = Math.min(Math.max(maxSec, 30), v.duration || maxSec);
+  const dur = Math.min(opts.keep?.length ? Math.max(...opts.keep.map((r) => r[1])) : Math.max(maxSec, 30), v.duration || maxSec);
   // 너무 큰 영상은 가로 1080 으로 (짝수 크기)
   const sc = Math.min(1, 1080 / v.videoWidth);
   const W = Math.round((v.videoWidth * sc) / 2) * 2;
@@ -555,19 +566,25 @@ export async function cleanVideo(src: string, maxSec: number, onProgress: (f: nu
   const frac = stable.map((s) => coverFrac(rectsAt(s.t), W, H));
   const nF = Math.max(1, Math.floor(dur * FPS));
   let times: number[] = [];
-  for (const lim of [0.03, 0.06, 0.1, 1]) {
+  const keep = opts.keep;
+  for (const lim of keep ? [0.03, SHOT_TEXT_MAX] : [0.03, 0.06, 0.1, 1]) {
     times = [];
     let run: number[] = [];
     const flush = () => {
-      if (run.length >= FPS * 1.5) times.push(...run);
+      if (run.length >= FPS * (keep ? SHOT_MIN * 0.9 : 1.5)) times.push(...run);
       run = [];
     };
     for (let i = 0; i < nF; i++) {
-      if (frac[Math.min(frac.length - 1, Math.round(i / FPS / STEP))] <= lim) run.push(i / FPS);
+      if (frac[Math.min(frac.length - 1, Math.round(i / FPS / STEP))] <= lim && (!keep || inRanges(keep, i / FPS))) run.push(i / FPS);
       else flush();
     }
     flush();
     if (times.length >= Math.min(nF, FPS * Math.min(maxSec, 6))) break;
+  }
+  if (!times.length && keep) {
+    v.removeAttribute("src");
+    v.load();
+    return { src: "", frames: 0, boxes: 0, seconds: (performance.now() - t0) / 1000 };
   }
   if (!times.length) times = Array.from({ length: nF }, (_, i) => i / FPS);
   times = times.slice(0, Math.max(1, Math.floor(maxSec * FPS)));
