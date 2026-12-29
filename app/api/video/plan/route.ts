@@ -9,7 +9,7 @@ import { requireVideo, videoFail } from "@/lib/video/access";
 export const runtime = "nodejs";
 export const maxDuration = 300; // 쓰기 1번 + 다시 쓰기 최대 2번 + 컷 맞춤 심사 (시간 예산은 lib/video/quality.ts PLAN_BUDGET)
 
-type Body = { frames?: { t: number; dataUrl: string }[]; caption?: string; keyword?: string; duration?: number; slots?: { start: number; end: number; y: number }[]; maxChars?: number; personas?: Persona[]; speed?: number; vspeed?: number; direction?: string };
+type Body = { frames?: { t: number; dataUrl: string }[]; caption?: string; keyword?: string; duration?: number; slots?: { start: number; end: number; y: number }[]; maxChars?: number; personas?: Persona[]; speed?: number; vspeed?: number; direction?: string; quiet?: { total?: number; synced?: boolean } };
 
 /** 장면 캡처 + 캡션 → 상단 제목 + 내레이션(자막) + 캡션 */
 export async function POST(req: Request) {
@@ -42,6 +42,7 @@ export async function POST(req: Request) {
       slotText: slotsText(base.slots),
       direction: String(b.direction ?? "").slice(0, 800),
       startedAt,
+      quiet: b.quiet ? { total: Math.min(90, Math.max(4, Number(b.quiet.total) || base.duration)), synced: !!b.quiet.synced } : undefined, // 말 없는 영상: 짧은 자막만
     };
     const plans = await withApiKey(key, async () => {
       const settled = await Promise.allSettled(personas.map((x) => writeVersion(x, { ...input, cta: x.cta.trim() || ctaText(base.keyword) })));

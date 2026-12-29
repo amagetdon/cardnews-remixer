@@ -16,9 +16,14 @@ import { PERSONA_COMMON, type Persona } from "./persona";
 import { CAPTION_RULE, WORD_RULE, dmFor, pinnedFor } from "./post";
 import { PLAN_BUDGET, badness, callTimeout, lineLimit, repeatedLines, retryDelay, chars, checkScript, splitLongLines, targetRange, tidyCaption, tidyLine } from "./quality";
 import { type Line, type VideoPlan } from "./shared";
+import { quietRange } from "./quiet";
 
 type Frame = { t: number; dataUrl: string };
-export type WriteInput = { frames: Frame[]; caption: string; cta: string; duration: number; maxChars: number; speed: number; slotText: string; direction?: string; vspeed?: number; /** 요청 시작 시각 — 시간 예산 계산용 */ startedAt?: number };
+export type WriteInput = { frames: Frame[]; caption: string; cta: string; duration: number; maxChars: number; speed: number; slotText: string; direction?: string; vspeed?: number; /** 요청 시작 시각 — 시간 예산 계산용 */ startedAt?: number; /** 말 없는 영상 — 완성본 길이(초), synced: 화면이 원본 그대로 흐름 */ quiet?: { total: number; synced: boolean } };
+
+/** 써야 할 글자 범위 — 목소리가 없으면 화면에 띄울 자막 몇 줄 분량만 */
+const rangeFor = (x: Persona | undefined, i: WriteInput) => (i.quiet ? quietRange(i.quiet.total, i.maxChars) : targetRange(x, i.duration / (i.vspeed ?? 1), i.speed));
+const linesFor = (range: { min: number; max: number; lines?: number }, maxChars: number) => (range.lines ? { min: Math.max(3, range.lines - 1), max: range.lines } : lineCount(range, maxChars));
 
 const MODEL_FALLBACK = process.env.OPENAI_TEXT_MODEL_FALLBACK || "";
 
@@ -99,7 +104,8 @@ export function lineCount(range: { min: number; max: number }, maxChars: number)
 export const MULTI_PRODUCT_RULE =
   "영상에 여러 제품이 나오면(모음·하울 영상) 가장 오래·크게 시연되는 제품 하나만 골라 그 제품 이야기로만 씁니다. 다른 제품은 언급하지 않고, 화면에 보이는 물건을 차례로 나열하지 않습니다(그 제품이 안 나오는 장면은 scene 으로 고르지 않기).";
 
-function instructions(x: Persona, range: { min: number; max: number }, maxChars: number, direction = ""): string {
+function instructions(x: Persona, range: { min: number; max: number; lines?: number }, maxChars: number, direction = "", quiet?: WriteInput["quiet"]): string {
+  const lc = linesFor(range, maxChars);
   return [
     "당신은 한국 쿠팡파트너스 쇼핑 릴스 전문 대본 작가입니다. 조회수보다 '댓글로 링크 받기'가 목적인 전환형 쇼츠를 씁니다.",
     "시청자: 인스타 릴스를 넘기며 보는 한국 20~40대. 1초 안에 멈추지 않으면 넘깁니다. 광고 냄새가 나면 바로 넘깁니다.",
@@ -109,7 +115,11 @@ function instructions(x: Persona, range: { min: number; max: number }, maxChars:
     `페르소나 「${x.name}」 — ${x.desc}`,
     `구성(이 순서 그대로): ${x.steps.map((s, i) => `${i + 1}) ${s}`).join(" → ")}`,
     `말투·지시: ${x.tone}`,
-    `길이(가장 중요): 댓글 안내를 뺀 대본 전체가 띄어쓰기 빼고 ${range.min}~${range.max}자, lines 는 ${lineCount(range, maxChars).min}~${lineCount(range, maxChars).max}줄. 한 줄은 ${maxChars}자 안팎. 줄이 모자라면 구성 단계의 시연·장점 줄을 늘려 채우세요 (짧은 대본은 다시 쓰게 됩니다).`,
+    `길이(가장 중요): 댓글 안내를 뺀 대본 전체가 띄어쓰기 빼고 ${range.min}~${range.max}자, lines 는 ${lc.min}~${lc.max}줄. 한 줄은 ${maxChars}자 안팎. ${quiet ? "" : "줄이 모자라면 구성 단계의 시연·장점 줄을 늘려 채우세요 (짧은 대본은 다시 쓰게 됩니다)."}`,
+    quiet
+      ? "이 영상은 목소리가 없습니다. 원본의 음악·현장 소리만 나오고 시청자는 자막을 눈으로 읽습니다. 그래서 내레이션이 아니라 화면 위에 툭 얹는 짧은 자막으로 씁니다: 한 줄만 봐도 뜻이 통하게, 화면에 이미 보이는 동작을 설명하지 말고 상황·속마음·결과를 짧게. 위 구성은 줄 수에 맞게 꼭 필요한 단계만 골라 압축합니다." +
+        (quiet.synced ? " 화면은 원본 순서 그대로 흐르므로 lines 의 scene 은 반드시 시간 순서대로 커져야 하고, 그 줄은 그 시각에 화면에 뜹니다. 영상 전체에 고르게 나눠 주세요." : "")
+      : "",
     "마지막 줄(댓글 안내 바로 앞)은 '~요/~다/~죠'로 끝나는 완결된 문장. '~한다면', '~하고'처럼 이어지다 끊기면 안 됩니다.",
     "첫 줄 규칙: 첫 장면에서 바로 보이는 것(제품·변화)을 가리키며 궁금하게. 인사·자기소개·'오늘은' 금지. 뒤에 보여 줄 반전·결과를 첫 줄에서 미리 말하지 않기.",
     "좋은 대본: 짧은 줄, 말하듯 자연스러운 구어체, 한 줄에 한 가지 정보, 시연 줄은 화면 동작을 그대로 말로('꾹 누르면', '쭉 당기면').",
@@ -126,7 +136,7 @@ function frameContent(i: WriteInput, lead: string): ResponseInputContent[] {
     {
       type: "input_text",
       text:
-        `${lead}\n쇼핑 릴스 소스 영상 길이 ${i.duration.toFixed(1)}초. 완성본은 AI 목소리를 ${i.speed}배, 소스 화면을 ${i.vspeed ?? 1}배로 빈틈 없이 이어 붙이고, 자막 줄마다 그 줄의 scene 장면으로 컷이 바뀝니다. scene 은 0~${Math.max(0, i.duration - 0.5).toFixed(1)}초 안에서.\n` +
+        `${lead}\n쇼핑 릴스 소스 영상 길이 ${i.duration.toFixed(1)}초. ${i.quiet ? (i.quiet.synced ? "완성본은 AI 목소리 없이 원본 화면과 소리를 그대로 두고 자막만 새로 얹습니다." : `완성본(${i.quiet.total.toFixed(0)}초)은 AI 목소리 없이 원본 소리에 자막만 얹고, 자막 줄마다 그 줄의 scene 장면으로 컷이 바뀝니다.`) : `완성본은 AI 목소리를 ${i.speed}배, 소스 화면을 ${i.vspeed ?? 1}배로 빈틈 없이 이어 붙이고, 자막 줄마다 그 줄의 scene 장면으로 컷이 바뀝니다.`} scene 은 0~${Math.max(0, i.duration - 0.5).toFixed(1)}초 안에서.\n` +
         `장면마다 시간(초)을 적었고, 원본 자막 자리는 빨간 테두리로 표시했어요.\n원본 자막 자리:\n${i.slotText}\n\n원본 캡션:\n${i.caption || "(없음)"}\n\n댓글 안내(앱이 붙임, 쓰지 말 것): "${i.cta}"`,
     },
     ...i.frames.flatMap((f): ResponseInputContent[] => [
@@ -156,11 +166,11 @@ export function shortfall(p: VideoPlan, range: { min: number; max: number }): nu
 }
 
 export async function writeVersion(x: Persona, i: WriteInput): Promise<VideoPlan> {
-  const range = targetRange(x, i.duration / (i.vspeed ?? 1), i.speed);
+  const range = rangeFor(x, i);
   const check = (p: VideoPlan) => checkScript(p.lines.map((l) => l.text), { persona: x, source: i.caption, cta: p.cta, range, maxChars: i.maxChars });
   const startedAt = i.startedAt ?? Date.now();
   if (isMockMode()) {
-    const ex = x.example.split("\n").map((t) => t.trim()).filter(Boolean);
+    const ex = x.example.split("\n").map((t) => t.trim()).filter(Boolean).slice(0, i.quiet ? linesFor(range, i.maxChars).max : undefined);
     const p: VideoPlan = {
       hook: [x.name.replace(/형$/, ""), "써 보니 달라요"],
       lines: splitLongLines(ex.map((text, k) => ({ text: tidyLine(text), scene: (i.duration * (k + 0.3)) / ex.length })), i.maxChars).map((l, k) => ({ ...l, start: k, end: k + 1 })),
@@ -176,7 +186,7 @@ export async function writeVersion(x: Persona, i: WriteInput): Promise<VideoPlan
   // 그래도 잘리거나 비면 생각을 짧게(low) 해서 한 번 더
   const req = (extra: ResponseInputContent[] = [], effort: "medium" | "low" = "medium") => ({
     model: TEXT_MODEL,
-    instructions: instructions(x, range, i.maxChars, i.direction),
+    instructions: instructions(x, range, i.maxChars, i.direction, i.quiet),
     input: [{ role: "user" as const, content: [...frameContent(i, "이 영상으로 대본을 써 주세요."), ...extra] }],
     text: { format: zodTextFormat(versionSchema(i.maxChars), "script_version") },
     reasoning: { effort },
@@ -198,7 +208,7 @@ export async function writeVersion(x: Persona, i: WriteInput): Promise<VideoPlan
   let plan = toPlan(first, x, i);
   let issues = check(plan);
   let rewrote = false;
-  const lc = lineCount(range, i.maxChars);
+  const lc = linesFor(range, i.maxChars);
   // 걸리면 이유를 붙여 다시 — 비었거나 길이·줄 길이 문제는 한 번 더 (시간 예산이 남을 때만)
   for (let round = 0; round < 2 && issues.length && (round === 0 || issues.some((q) => ["empty", "short", "long", "linelen"].includes(q.code))); round++) {
     const tl = callTimeout(startedAt, Date.now());
@@ -284,7 +294,7 @@ export async function judgeVersions(plans: VideoPlan[], i: WriteInput, personas:
   const scored = plans.map((p) => {
     const j = judged?.versions.find((v) => v.id === p.persona?.id);
     const per = personas.find((x) => x.id === p.persona?.id);
-    const range = targetRange(per, i.duration / (i.vspeed ?? 1), i.speed);
+    const range = rangeFor(per, i);
     // 짧은 대본은 장면이 잘 맞아도 추천하지 않는다 (모자란 비율 × 10점)
     const short = shortfall(p, range) * 10;
     if (!j) return { p, s: (p.quality?.issues.length ?? 0) * 0.5 + short };
