@@ -3,6 +3,7 @@
 import { H, W, loadVideo, pickMime } from "@/lib/shortform/client";
 import { nextFrame } from "./render";
 import { holdPlay, playOrWait, wasPaused } from "./tab-wait";
+import type { Range } from "./usable";
 
 /** 소스 카드에 쓸 첫 장면 그림 + 길이 */
 export async function sourceThumb(src: string): Promise<{ thumb: string; duration: number }> {
@@ -67,9 +68,9 @@ async function blackBars(v: HTMLVideoElement): Promise<{ top: number; bottom: nu
   return { top: top >= 4 ? Math.ceil(top * k) + 2 : 0, bottom: bottom >= 4 ? Math.ceil(bottom * k) + 2 : 0 };
 }
 
-/** perSec: 한 소스에서 쓰는 최대 초 (자동 고르기 때 여러 소스를 고르게 섞는다) */
-export async function concatVideos(srcs: string[], maxSec: number, onProgress: (f: number) => void, perSec = Infinity): Promise<string> {
-  if (srcs.length === 1) {
+/** keep: 소스마다 쓸 구간 (없으면 앞에서부터). perSec: 한 소스에서 쓰는 최대 초 (자동 고르기 때 여러 소스를 고르게 섞는다) */
+export async function concatVideos(srcs: string[], maxSec: number, onProgress: (f: number) => void, perSec = Infinity, keep?: (Range[] | undefined)[]): Promise<string> {
+  if (srcs.length === 1 && !keep?.[0]) {
     onProgress(1);
     return srcs[0];
   }
@@ -77,7 +78,8 @@ export async function concatVideos(srcs: string[], maxSec: number, onProgress: (
   const vids = await Promise.all(srcs.map((s) => loadVideo(s)));
   const bars = new Map<HTMLVideoElement, { top: number; bottom: number }>();
   for (const v of vids) bars.set(v, await blackBars(v).catch(() => ({ top: 0, bottom: 0 })));
-  const total = Math.min(maxSec, vids.reduce((a, v) => a + Math.min(perSec, v.duration || 0), 0)) || 1;
+  const segs = vids.map((v, i): Range[] => keep?.[i] ?? [[0, Math.min(perSec, v.duration || 0)]]);
+  const total = Math.min(maxSec, segs.flat().reduce((a, [s, e]) => a + e - s, 0)) || 1;
   const canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;
@@ -89,6 +91,7 @@ export async function concatVideos(srcs: string[], maxSec: number, onProgress: (
   rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
   const stopped = new Promise<void>((r) => (rec.onstop = () => r()));
   let done = 0;
+  let from = 0;
   const draw = (v: HTMLVideoElement) => {
     // 검은 띠를 잘라 낸 실제 화면만 1080×1920 에 꽉 채운다
     const b = bars.get(v) ?? { top: 0, bottom: 0 };
@@ -99,14 +102,27 @@ export async function concatVideos(srcs: string[], maxSec: number, onProgress: (
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(v, 0, b.top, v.videoWidth, sh, (W - v.videoWidth * sc) / 2, (H - sh * sc) / 2, v.videoWidth * sc, sh * sc);
-    onProgress(Math.min(1, (done + v.currentTime) / total));
+    onProgress(Math.min(1, (done + Math.max(0, v.currentTime - from)) / total));
   };
-  draw(vids[0]);
-  rec.start(500);
-  for (const v of vids) {
-    if (done >= total) break;
-    const left = Math.min(total - done, perSec);
-    v.currentTime = 0;
+  let started = false;
+  for (const [v, seg] of vids.flatMap((v, i) => segs[i].map((s) => [v, s] as const))) {
+    if (total - done < 0.05) break;
+    from = seg[0];
+    const left = Math.min(seg[1], from + total - done);
+    // 구간을 옮기는 동안은 녹화를 멈춘다 (앞 컷이 굳은 채로 남지 않게)
+    if (started) rec.pause();
+    v.onended = null;
+    if (Math.abs(v.currentTime - from) > 0.01)
+      await new Promise<void>((r) => {
+        const to = setTimeout(r, 2000);
+        v.onseeked = () => (clearTimeout(to), r());
+        v.currentTime = from;
+      });
+    v.onseeked = null;
+    draw(v);
+    if (started) rec.resume();
+    else rec.start(500);
+    started = true;
     await playOrWait(v, rec);
     await new Promise<void>((resolve, reject) => {
       let over = false;
@@ -125,7 +141,7 @@ export async function concatVideos(srcs: string[], maxSec: number, onProgress: (
       v.onended = end;
     });
     v.pause();
-    done += Math.min(v.currentTime || v.duration, left);
+    done += Math.max(0, Math.min(v.currentTime || v.duration, left) - from);
   }
   rec.stop();
   await stopped;

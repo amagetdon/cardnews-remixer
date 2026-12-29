@@ -40,20 +40,21 @@ export async function findBreaks(shot: (t: number) => Promise<Px>, dur: number):
 
 const memo = new Map<string, Promise<number[]>>();
 /** 영상 주소 → 장면이 바뀌는 시각들. 못 찾으면 빈 목록 (예전처럼 만든다) */
-export function sceneBreaks(src: string): Promise<number[]> {
-  let p = memo.get(src);
+export function sceneBreaks(src: string, maxSec = Infinity): Promise<number[]> {
+  const key = `${maxSec}|${src}`;
+  let p = memo.get(key);
   if (!p) {
-    p = scan(src).catch((e) => {
+    p = scan(src, maxSec).catch((e) => {
       console.warn("[scenes]", e);
-      memo.delete(src);
+      memo.delete(key);
       return [];
     });
-    memo.set(src, p);
+    memo.set(key, p);
   }
   return p;
 }
 
-async function scan(src: string): Promise<number[]> {
+async function scan(src: string, maxSec: number): Promise<number[]> {
   const v = document.createElement("video");
   v.muted = true;
   v.playsInline = true;
@@ -91,7 +92,7 @@ async function scan(src: string): Promise<number[]> {
     return out;
   };
   try {
-    return await findBreaks(shot, v.duration);
+    return await findBreaks(shot, Math.min(v.duration, maxSec));
   } finally {
     v.removeAttribute("src");
     v.load();

@@ -14,6 +14,7 @@
     "test:voice": "node --import ./scripts/ts-resolve.mjs scripts/test-voice.mjs",
     "test:sync": "node --import ./scripts/ts-resolve.mjs scripts/test-sync.mjs",
     "test:quiet": "node --import ./scripts/ts-resolve.mjs scripts/test-quiet.mjs",
+    "test:scenes": "node --import ./scripts/ts-resolve.mjs scripts/test-scenes.mjs",
     "test:script": "node --import ./scripts/ts-resolve.mjs scripts/test-script.mjs"
   },
   "dependencies": {

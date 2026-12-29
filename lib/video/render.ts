@@ -296,8 +296,8 @@ export async function checkSilence(blob: Blob): Promise<{ gaps: { start: number;
 }
 
 /** 완성 영상에서 그 시각들의 화면을 작은 사진으로 (장면 점수용) */
-export async function grabFrames(blob: Blob, times: number[], w = 270): Promise<string[]> {
-  const url = URL.createObjectURL(blob);
+export async function grabFrames(from: Blob | string, times: number[], w = 270): Promise<string[]> {
+  const url = typeof from === "string" ? from : URL.createObjectURL(from);
   try {
     const v = await loadVideo(url);
     v.muted = true;
@@ -308,11 +308,13 @@ export async function grabFrames(blob: Blob, times: number[], w = 270): Promise<
     const out: string[] = [];
     for (const t of times) {
       await seekTo(v, t);
-      ctx.drawImage(v, 0, 0, c.width, c.height);
+      // 완성본처럼 화면을 꽉 채워 자른다
+      const s = Math.max(c.width / v.videoWidth, c.height / v.videoHeight);
+      ctx.drawImage(v, (c.width - v.videoWidth * s) / 2, (c.height - v.videoHeight * s) / 2, v.videoWidth * s, v.videoHeight * s);
       out.push(c.toDataURL("image/jpeg", 0.7));
     }
     return out;
   } finally {
-    URL.revokeObjectURL(url);
+    if (typeof from !== "string") URL.revokeObjectURL(url);
   }
 }

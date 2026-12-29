@@ -17,7 +17,7 @@ export async function POST(req: Request) {
     await requireVideo();
     const startedAt = Date.now();
     const b = ((await req.json().catch(() => ({}))) ?? {}) as Body;
-    const frames = (b.frames ?? []).filter((f) => typeof f.dataUrl === "string" && f.dataUrl.startsWith("data:image/")).slice(0, 16);
+    const frames = (b.frames ?? []).filter((f) => typeof f.dataUrl === "string" && f.dataUrl.startsWith("data:image/")).slice(0, 24);
     if (!frames.length) return NextResponse.json({ error: "영상 장면을 읽지 못했어요." }, { status: 400 });
     const key = await requestApiKey(); // 이용자 본인 키만 (운영자 키 대납 없음)
     const base = {
