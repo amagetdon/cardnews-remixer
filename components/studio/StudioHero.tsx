@@ -3,7 +3,7 @@ import { DESIGN } from "@/lib/design";
 import HotStrip from "@/components/studio/HotStrip";
 
 const COPY = {
-  photo: { title: ["링크 하나로", "새 사진 완성"], lead: ["인기 게시물 주소만 넣으면", "새 사진과 새 글로 다시 만들어 드려요."], short: ["인기 게시물 주소만 넣으면", "새 사진과 새 글로 완성!"] },
+  photo: { title: ["링크 하나로", "새 사진 완성"], lead: ["사진 주소만 넣으면", "새 사진과 새 글로 다시 만들어 드려요."], short: ["사진 주소만 넣으면", "새 사진과 새 글로 완성!"] },
   video: { title: ["링크 하나로", "새 영상 완성"], lead: ["영상 주소만 넣으면 같은 제품 영상을 찾아서", "대본, 자막, AI 목소리까지 한 번에 넣어 드려요."], short: ["영상 주소만 넣으면", "대본부터 목소리까지 완성!"] },
 } as const;
 
